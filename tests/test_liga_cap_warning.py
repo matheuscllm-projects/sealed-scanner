@@ -48,8 +48,8 @@ def test_fetch_listings_avisa_produtos_cortados_pelo_teto(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "acima do teto" in out
     assert "1 produto" in out                  # 3 EN − teto 2 = 1 cortado
-    # 1 página de categoria + 2 páginas de produto (a 3ª ficou fora do teto)
-    assert len(fake.urls) == 3
+    # 2 páginas de produto (a 3ª ficou fora do teto); a listagem agora pagina até repetir
+    assert len([u for u in fake.urls if "prod/view" in u]) == 2
 
 
 def test_fetch_listings_sem_corte_nao_avisa(monkeypatch, capsys):

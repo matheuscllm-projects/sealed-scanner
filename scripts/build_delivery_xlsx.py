@@ -20,6 +20,8 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from snapshot import _row_margin, _to_float, roi_aquisicao  # noqa: E402
 
 COLS = [
     ("Confiança do deal", "Tier"),
@@ -29,7 +31,8 @@ COLS = [
     ("Preço BR (R$)", "BR R$"),
     ("Qtd disponível", "Qtd"),     # estoque do vendedor — importamos em LOTE, nunca 1 unid
     ("Preço US (R$)", "US R$"),
-    ("Margem total %", "Margem %"),
+    ("Margem venda %", "Margem venda %"),   # sobre a venda: decide o corte
+    ("ROI aquisição %", "ROI %"),           # sobre a compra: informativo
     # Margem líquida REMOVIDA (operador 2026-06-02): sem saber frete real +
     # tamanho do lote por remessa, o líquido é um número fabricado. Não exibir.
     ("Confiança do match", "Match"),
@@ -50,10 +53,8 @@ def latest_scan_dir() -> Path:
 
 
 def _margin(row: dict) -> float:
-    try:
-        return float(row.get("Margem total %") or -999)
-    except ValueError:
-        return -999.0
+    m = _row_margin(row)          # converte CSV antigo (base compra) antes de ordenar
+    return m if m is not None else -999.0
 
 
 def main() -> None:
@@ -71,6 +72,10 @@ def main() -> None:
     for c in ws[1]:
         c.font = Font(bold=True)
     for r in sel:
+        if not r.get("Margem venda %") and _row_margin(r) is not None:   # CSV antigo
+            roi = roi_aquisicao(_to_float(r.get("Preço BR (R$)")), _to_float(r.get("Preço US (R$)")))
+            r["Margem venda %"] = f"{_row_margin(r):.2f}"
+            r["ROI aquisição %"] = "" if roi is None else f"{roi:.2f}"
         ws.append([r.get(k, "") for k, _ in COLS])
         fill = FILLS.get(r["Confiança do deal"])
         if fill:

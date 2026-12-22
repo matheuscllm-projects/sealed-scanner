@@ -16,32 +16,37 @@ currency:
 
 # Custos operacionais (taxas de marketplace, frete internacional, 3PL, imposto)
 # e o modelo de frete do pool: REMOVIDOS. Decisão do operador — o scanner
-# classifica SÓ por margem bruta e NÃO calcula nem exibe margem líquida. Frete,
+# classifica SÓ por margem venda (bruta) e NÃO calcula nem exibe margem líquida. Frete,
 # cartão, IOF e qualquer custo são calculados POR FORA, na mão. (README invariante #1)
 
 filters:
   # SEM PISO (decisão do operador 2026-06-27): selado não tem piso de preço — o
-  # ÚNICO critério é margem bruta >= 30% (deal_criteria.min_total_margin_pct).
+  # ÚNICO critério é margem venda >= 30% (deal_criteria.min_total_margin_pct).
   # Histórico: 150 (boxes) -> 25 (booster packs ~R$30-100) -> 0 (sem piso).
   # `0` = nenhum item é cortado por preço; `price_brl < 0` nunca é verdade.
   min_brazil_price_brl: 0
 
 deal_criteria:
-  # "Margem total" do negócio = (preço_US − preço_BR) / preço_BR
-  # = só a diferença de preço entre os dois produtos, SEM nenhuma taxa embutida.
-  # É o ÚNICO filtro.
+  # Margem VENDA = (preço_US − preço_BR) / preço_US: quanto do preço de venda sobra,
+  # SEM nenhuma taxa embutida. É o ÚNICO filtro (regra da frota, scanners-commons
+  # 2026-11-24; aqui desde 2026-12-22). O ROI sobre a compra, (US − BR) / BR, sai ao
+  # lado só como informação. O corte manteve o número: 30% de MARGEM, nunca de ROI.
+  #   compra 70 / venda 100 -> margem 30,0% (passa) · ROI 42,9%
+  #   compra 75 / venda 100 -> margem 25,0% (não passa) · ROI 33,3%
   #
   # Regra única do operador (2026-06-06, vale pra TODOS os scanners de TCG dele):
   # margem bruta de 30%. Frete, cartão, IOF e qualquer outra taxa são calculados
   # POR FORA, na mão. O scanner só compara preço com preço.
-  min_total_margin_pct: 0.30   # >= 30% de margem bruta -> GREEN. Abaixo -> RED.
+  min_total_margin_pct: 0.30   # >= 30% de margem venda -> GREEN. Abaixo -> RED.
   # Teto de plausibilidade. Margem bruta ALTA demais p/ selado quase sempre é
   # artefato de match, não oportunidade: um acessório barato (fichário/álbum
   # avulso ~R$230) casa o SKU selado caro ("151 Binder Collection", US$240) e
-  # gera 432% fantasma. Acima deste teto, um match HIGH NÃO vira GREEN: cai em
+  # gera ROI de 432% fantasma. Acima deste teto, um match HIGH NÃO vira GREEN: cai em
   # RED com motivo `margem_anomala` (auditável) p/ verificação manual, em vez de
   # falso-GREEN. Vazio/ausente = sem teto (comportamento antigo).
-  review_above_margin_pct: 2.0   # > 200% de margem bruta -> RED (margem_anomala)
+  # Mesmo teto de antes na base nova: ROI de 200% = margem venda de 2/3 (a margem sobre
+  # a venda nunca chega a 100%, então 2.0 aqui desligaria o teto).
+  review_above_margin_pct: 0.6666666666666666   # >= 66,7% da venda -> RED (margem_anomala)
   # Plausibilidade da venda vs TCG (modo ebay_sold): mediana de venda > 1,5x a ref TCG
   # e margem vs TCG abaixo do mínimo -> GREEN vira RED `ref_venda_descolada_tcg`;
   # se a margem vs TCG ainda passa, fica GREEN com nota. Mesmo guard do perfil OP.
@@ -52,12 +57,9 @@ deal_criteria:
   # build_ebay_reference.py se houver chaves) antes de TODO scan; 1 = qualquer
   # captura além de ontem rebaixa. Vazio/ausente = sem checagem de validade.
   max_reference_age_days: 1
-  # Classificação SÓ por margem bruta. YELLOW é EXCLUSIVAMENTE match ambíguo
+  # Classificação SÓ por margem venda. YELLOW é EXCLUSIVAMENTE match ambíguo
   # (1 anúncio casa com 2+ SKUs) — nunca por faixa de margem. O scanner NÃO
   # calcula nem exibe margem líquida; custos operacionais ficam fora do scanner.
-  # Equivalências (mesma margem, denominador diferente):
-  #   30% de margem bruta    <=>  ~23% mais barato que os EUA
-  #   30% mais barato que US <=>  ~43% de margem bruta
 
 sources:
   brazil:
@@ -152,6 +154,10 @@ liga:
   # 2026-09-02: 30 cortava a categoria Blisters (37 EN) — o Blister Unitário do
   # JTG (31º) nunca entrou em scan. Catálogo EN real ~40-50/categoria; 200 = folga.
   max_products_per_category: 200
+  # Páginas por categoria (`&page=N`). A Liga pagina a listagem (~54 produtos por página, de
+  # todos os idiomas): até 2026-12-22 só a página 1 entrava no scan. Para sozinho na
+  # página vazia/repetida; bater o teto gera aviso na entrega.
+  max_category_pages: 10
   # Teto SEPARADO do modo scraperapi (pago, ~25-50 créditos/produto). O 200 acima
   # vale só pro modo local; sem esta chave o scraperapi usa 30.
   max_products_per_category_scraperapi: 30

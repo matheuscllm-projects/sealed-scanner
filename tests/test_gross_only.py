@@ -1,7 +1,7 @@
 """Garante que o scanner é 100% margem BRUTA.
 
 Regra do operador:
-  - GREEN  = match HIGH + margem bruta >= 30%
+  - GREEN  = match HIGH + margem venda >= 30%
   - YELLOW = match ambíguo (REVIEW: 1 anúncio casa com 2+ SKUs) — NUNCA por margem
   - RED    = sem match, sem referência US, preço inválido/baixo, ou margem < 30%
   - Margem líquida NÃO é calculada nem exibida em lugar nenhum.
@@ -54,7 +54,7 @@ def test_scanrow_has_no_net_fields():
 
 def test_compute_margin_is_gross_only(config):
     fin = S.compute_margin(100.0, 50.0, config)
-    assert set(fin) == {"us_price_brl", "gross_profit_brl", "total_margin_pct", "us_discount_pct"}
+    assert set(fin) == {"us_price_brl", "gross_profit_brl", "total_margin_pct", "roi_pct"}
     assert not any("net" in k for k in fin)
 
 
@@ -68,7 +68,7 @@ def test_config_has_no_operational_costs(config):
 def test_green_is_high_match_and_gross_margin(registry, config):
     fx = config["currency"]["usd_brl"]
     us_brl = 100.0 * fx
-    price = us_brl * 0.5  # margem bruta = 100% -> >= 30%
+    price = us_brl * 0.5  # margem venda = 50% -> >= 30%
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, US_REF, config)
     assert row.match_confidence == "HIGH"
@@ -79,10 +79,10 @@ def test_green_is_high_match_and_gross_margin(registry, config):
 
 def test_margin_band_30_to_40_is_green_not_yellow(registry, config):
     # Antes (modelo antigo) 30-40% era YELLOW. Agora YELLOW é só match ambíguo,
-    # então ~35% de margem bruta com match HIGH tem de ser GREEN (dead elif morto).
+    # então ~35% de margem venda com match HIGH tem de ser GREEN (dead elif morto).
     fx = config["currency"]["usd_brl"]
     us_brl = 100.0 * fx
-    price = us_brl / 1.35  # margem bruta ~= 35%
+    price = us_brl * 0.65  # margem venda = 35%
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, US_REF, config)
     assert row.deal_confidence == "GREEN"
@@ -91,7 +91,7 @@ def test_margin_band_30_to_40_is_green_not_yellow(registry, config):
 def test_low_gross_margin_is_red(registry, config):
     fx = config["currency"]["usd_brl"]
     us_brl = 100.0 * fx
-    price = us_brl * 0.95  # margem bruta ~5% < 30%
+    price = us_brl * 0.95  # margem venda 5% < 30%
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, US_REF, config)
     assert row.match_confidence == "HIGH"
@@ -107,7 +107,7 @@ def test_anomalous_margin_is_red_not_false_green(registry, config):
     assert config["deal_criteria"].get("review_above_margin_pct") is not None
     fx = config["currency"]["usd_brl"]
     us_brl = 100.0 * fx
-    price = us_brl / 5.0  # margem bruta ~400% (acima do teto de 200%)
+    price = us_brl / 5.0  # ROI 400% = margem venda 80% (acima do teto de 66,7%)
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, US_REF, config)
     assert row.match_confidence == "HIGH"
@@ -120,8 +120,8 @@ def test_high_but_plausible_margin_stays_green(registry, config):
     # Logo ABAIXO do teto continua GREEN: o guard não engole oportunidade real.
     fx = config["currency"]["usd_brl"]
     us_brl = 100.0 * fx
-    ceiling = config["deal_criteria"]["review_above_margin_pct"]  # 2.0
-    price = us_brl / (1 + (ceiling - 0.2))  # margem ~ (teto - 20pp)
+    ceiling = config["deal_criteria"]["review_above_margin_pct"]  # 0.6667 (ROI 200%)
+    price = us_brl * (1 - (ceiling - 0.02))  # margem = teto - 2pp
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, US_REF, config)
     assert row.deal_confidence == "GREEN"
@@ -191,12 +191,12 @@ def test_no_price_floor_in_shipped_config(config):
 
 def test_sub_floor_price_classified_by_margin_not_floor(registry, config):
     # Com SEM PISO, um anúncio BARATO (abaixo do antigo piso R$25) que casa um SKU
-    # e cai na banda 30%–200% vira GREEN — antes o piso o derrubava como RED. Usa
+    # e cai na banda de margem vira GREEN — antes o piso o derrubava como RED. Usa
     # uma ref US baixa controlada pra a margem cair DENTRO da banda mesmo com preço
     # baixo (com a US_REF=100 do módulo, preço baixo estouraria margem_anomala).
     fx = config["currency"]["usd_brl"]
     us_brl = 5.0 * fx                 # ref US baixa (ex.: booster pack barato)
-    price = round(us_brl / 1.39, 2)   # margem ~39%: dentro de 30%–200%
+    price = round(us_brl * 0.61, 2)   # margem venda ~39%: dentro da banda
     assert price < 25                 # abaixo do antigo piso -> teria sido RED
     row = S.classify(_row("Surging Sparks Booster Box (English)", price),
                      registry, {"ssp-booster-box-en": 5.0}, config)

@@ -70,11 +70,15 @@ def _latest_dir(game: str) -> Path:
 
 def _rows(game: str) -> tuple[Path, list[dict]]:
     scan_dir = _latest_dir(game)
-    rows = snapshot.collect_rows_unified(scan_dir)
+    rows = snapshot.collect_rows_unified(scan_dir, include_unpriced=True)
     if not rows:
         raise HTTPException(status_code=404,
                             detail=f"{scan_dir / 'unified_deals.csv'} sem linhas válidas.")
     return scan_dir, rows
+
+
+def _sold_mode(scan_dir: Path) -> bool:
+    return snapshot.load_run_meta(scan_dir).get("classification_reference") == "ebay_sold"
 
 
 def _pid_map(game: str) -> dict:
@@ -113,7 +117,7 @@ def status(game: str = Query("pokemon")):
     game = _check_game(game)
     scan_dir = _latest_dir(game)
     meta = snapshot.load_run_meta(scan_dir)
-    rows = snapshot.collect_rows_unified(scan_dir)
+    rows = snapshot.collect_rows_unified(scan_dir, include_unpriced=True)
     buckets = {"GREEN": 0, "YELLOW": 0, "RED": 0}
     for r in rows:
         label = {"real_opportunities": "GREEN", "review_required": "YELLOW"}.get(
@@ -130,6 +134,8 @@ def status(game: str = Query("pokemon")):
         "ebay_ref_captured_at": meta.get("ebay_ref_captured_at", ""),
         "ebay_ref_age_days": snapshot._age_days(meta.get("ebay_ref_captured_at") or ""),
         "ebay_stats": meta.get("ebay_stats") or {},
+        "classification_reference": meta.get("classification_reference") or "tcg",
+        "gaps": snapshot.coverage_gaps(meta),
         "rows": len(rows),
         "buckets": buckets,
         "registry_skus": len(_pid_map(game)),
@@ -140,7 +146,7 @@ def status(game: str = Query("pokemon")):
 def deals(game: str = Query("pokemon"),
           bucket: str | None = Query(None, description="GREEN | YELLOW | RED"),
           source: str | None = Query(None, description="Liga/OLX/Amazon/ML/mock…"),
-          min_margin: float | None = Query(None, description="margem bruta mínima, em %"),
+          min_margin: float | None = Query(None, description="margem venda mínima, em %"),
           q: str | None = Query(None, description="busca em título/produto/SKU"),
           limit: int = Query(200, ge=1, le=2000)):
     """Anúncios individuais (linhas do unified_deals.csv) com filtros."""
@@ -174,6 +180,8 @@ def deals(game: str = Query("pokemon"),
             "tcg_brl": r.get("Preço US (R$)", ""),
             "ebay_brl": r.get("eBay menor anúncio (R$)", ""),
             "margem_pct": r.get("_total"),
+            "roi_pct": snapshot.roi_aquisicao(snapshot._to_float(r.get("Preço BR (R$)")),
+                                              snapshot._to_float(r.get("Preço US (R$)"))),
             "margem_ebay_pct": r.get("Margem vs eBay %", ""),
             "risco": r.get("Risco principal", ""),
             "motivo": r.get("Motivo de rejeição", ""),
@@ -197,7 +205,7 @@ def products(game: str = Query("pokemon"),
     scan_dir, rows = _rows(game)
     label_of = {"real_opportunities": "GREEN", "review_required": "YELLOW", "rejected": "RED"}
     out = []
-    for g in snapshot.group_products(rows):
+    for g in snapshot.group_products(rows, sold_mode=_sold_mode(scan_dir)):
         lbl = label_of.get(g["bucket"], "RED")
         if bucket and lbl != bucket.upper():
             continue
@@ -216,6 +224,10 @@ def products(game: str = Query("pokemon"),
             "tcg_brl": g["tcg_brl"],
             "ebay_brl": g["ebay_brl"],
             "margem_pct": g["margem"],
+            "roi_pct": g["roi"],
+            "ref_kind": g["ref_kind"],
+            "sold_n": g["sold_n"],
+            "sold_url": (ref.get("Venda eBay URL") or "").strip(),
             "margem_ebay_pct": g["ebay_margem"],
             "qtd_total": g["qtd_total"],
             "qtd_partial": g["qtd_partial"],
@@ -324,15 +336,18 @@ INDEX_HTML = """<!DOCTYPE html>
 <div id="status">carregando…</div>
 <div style="overflow:auto"><table id="tbl">
  <thead><tr><th>#</th><th>Status</th><th>Produto</th><th>Tipo</th>
- <th class="num">Ref. BR (R$)</th><th class="num">Ref. TCG (R$)</th><th class="num">Ref. eBay (R$)</th>
- <th class="num">Margem %</th><th class="num">vs eBay %</th><th class="num">Qtd</th><th class="num">Ofertas</th><th>⚠️</th><th>Links</th></tr></thead>
+ <th class="num">Ref. BR (R$)</th><th class="num" id="refh">Ref. venda (R$)</th><th class="num">eBay ativo (R$)</th>
+ <th class="num">Margem venda %</th><th class="num">ROI %</th><th class="num">vs eBay %</th><th class="num">Qtd</th><th class="num">Ofertas</th><th>⚠️</th><th>Links</th></tr></thead>
  <tbody></tbody></table></div>
-<footer>Margens BRUTAS (sem taxa/frete) · Ref. eBay = menor anúncio ATIVO (pedida, não venda realizada; NUNCA classifica) ·
+<footer>Margem venda % = lucro ÷ preço de venda (decide o corte); ROI % = lucro ÷ compra (informativo); as duas sem taxa/frete · eBay ativo = menor anúncio ATIVO (pedida, não venda realizada; NUNCA classifica) ·
  painel só lê o último scan — a entrega oficial é a tabela do <code>scripts/snapshot.py</code> · sem recomendação de compra (capital é do operador).</footer>
 <script>
 const $=s=>document.querySelector(s);
 const fmt=(v,d=2)=>v==null||v===''?'-':Number(v).toFixed(d).replace('.',',');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// só http(s): título e link vêm de anúncio de terceiro
+const lnk=(u,t)=>/^https?:/i.test(u||'')?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`:'';
+const REF={ebay_sold:'Venda eBay (R$)',ebay:'Ref. eBay (R$)',tcg:'Ref. TCG (R$)'};
 const DEALS_HEAD=document.querySelector('#tbl thead').innerHTML;
 const ANALYSIS_HEAD='<tr><th>#</th><th>Decisão</th><th>Produto</th><th>Tipo</th>'+
  '<th class="num">Compra (R$)</th><th class="num">Venda base (US$)</th><th class="num">Lucro hoje (R$)</th>'+
@@ -370,22 +385,24 @@ async function refresh(){
  try{
   const st=await j('/api/status?game='+game);
   const eb=st.ebay_ref_age_days==null?'<span class="warn">sem referência eBay</span>':`eBay ${st.ebay_ref_age_days}d`;
-  $('#status').innerHTML=`<b>${st.scan_dir}</b> · ${st.route_label||''} · FX ${fmt(st.fx,2)} ·
+  $('#status').innerHTML=`<b>${esc(st.scan_dir)}</b> · ${esc(st.route_label)} · FX ${fmt(st.fx,2)} ·
    ref US ${st.us_ref_age_days==null?'?':st.us_ref_age_days+'d'} · ${eb} ·
-   🟢 ${st.buckets.GREEN} 🟡 ${st.buckets.YELLOW} 🔴 ${st.buckets.RED} (${st.rows} anúncios)`;
+   🟢 ${st.buckets.GREEN} 🟡 ${st.buckets.YELLOW} 🔴 ${st.buckets.RED} (${st.rows} anúncios)`+
+   (st.gaps.length?' · <span class="warn">⚠️ coleta incompleta: '+esc(st.gaps.join(' · '))+'</span>':'');
+  $('#refh').textContent=REF[st.classification_reference]||REF.tcg;
   const data=await j('/api/products?'+ps.toString());
   const tb=$('#tbl tbody');tb.innerHTML='';
   data.products.forEach((p,i)=>{
-   const links=[p.oferta_url?`<a href="${p.oferta_url}" target="_blank">oferta</a>`:'',
-                p.tcg_url?`<a href="${p.tcg_url}" target="_blank">TCG</a>`:'',
-                p.ebay_url?`<a href="${p.ebay_url}" target="_blank">eBay</a>`:''].filter(Boolean).join(' · ')||'—';
+   const links=[lnk(p.oferta_url,'oferta'),
+                p.ref_kind==='venda_realizada'?lnk(p.sold_url,'eBay vendido'):'',
+                lnk(p.tcg_url,'TCG'),lnk(p.ebay_url,'eBay ativo')].filter(Boolean).join(' · ')||'—';
    tb.insertAdjacentHTML('beforeend',`<tr><td>${i+1}</td><td class="${p.bucket}">${p.bucket}</td>
-    <td>${p.produto}</td><td>${p.tipo}</td><td class="num">${fmt(p.br_ref)}</td>
+    <td>${esc(p.produto)}</td><td>${esc(p.tipo)}</td><td class="num">${fmt(p.br_ref)}</td>
     <td class="num">${fmt(p.tcg_brl)}</td><td class="num">${fmt(p.ebay_brl)}</td>
-    <td class="num">${fmt(p.margem_pct,1)}</td><td class="num">${fmt(p.margem_ebay_pct,1)}</td>
+    <td class="num">${fmt(p.margem_pct,1)}</td><td class="num">${fmt(p.roi_pct,1)}</td><td class="num">${fmt(p.margem_ebay_pct,1)}</td>
     <td class="num">${p.qtd_total==null?'?':p.qtd_total+(p.qtd_partial?'+?':'')}</td>
     <td class="num">${p.n_ofertas}</td><td>${p.suspect?'⚠️':''}</td><td>${links}</td></tr>`)});
- }catch(e){$('#status').innerHTML='<span class="warn">'+e.message+'</span>';$('#tbl tbody').innerHTML=''}
+ }catch(e){$('#status').innerHTML='<span class="warn">'+esc(e.message)+'</span>';$('#tbl tbody').innerHTML=''}
 }
 ['view','game','bucket','minm','q'].forEach(id=>$('#'+id).addEventListener('input',refresh));
 refresh();

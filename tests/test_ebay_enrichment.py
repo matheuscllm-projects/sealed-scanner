@@ -56,20 +56,20 @@ def _high_row(price=500.0):
 def test_compute_ebay_margin_gross_formula_and_zero_guard():
     brl, margin = S.compute_ebay_margin(500.0, 200.0, 5.0)
     assert brl == 1000.0
-    assert margin == 1.0                      # (1000-500)/500 — bruta, base compra
+    assert margin == 0.5                      # (1000-500)/1000: base venda
     brl0, margin0 = S.compute_ebay_margin(0.0, 200.0, 5.0)
     assert margin0 == 0.0                     # zero-guard: nunca divide por zero
 
 
 def test_compute_margin_contract_unchanged():
     fin = S.compute_margin(100.0, 50.0, _config())
-    assert set(fin) == {"us_price_brl", "gross_profit_brl", "total_margin_pct", "us_discount_pct"}
+    assert set(fin) == {"us_price_brl", "gross_profit_brl", "total_margin_pct", "roi_pct"}
 
 
 # ── apply_ebay_reference ────────────────────────────────────────────────────
 _CLASSIFICATION_FIELDS = ("match_confidence", "deal_confidence", "bucket",
                           "main_risk", "recommended_action", "reject_reason",
-                          "total_margin_pct", "us_discount_pct")
+                          "total_margin_pct", "roi_pct")
 
 
 def test_enrichment_fills_fields_and_never_touches_classification():
@@ -81,7 +81,7 @@ def test_enrichment_fills_fields_and_never_touches_classification():
     assert stats["loaded"] and stats["ok"] == 1
     assert row.ebay_price_usd == 350.0
     assert row.ebay_price_brl == 1750.0
-    assert row.ebay_margin_pct == 2.5         # (1750-500)/500, informativa
+    assert row.ebay_margin_pct == 0.7143      # (1750-500)/1750, informativa
     assert row.ebay_url == "https://www.ebay.com/itm/42"
     assert row.ebay_status == "ok"
     after = {f: getattr(row, f) for f in _CLASSIFICATION_FIELDS}
@@ -196,7 +196,7 @@ def test_orchestrator_with_ebay_fills_columns_and_keeps_classification(tmp_path,
     assert good["eBay URL"] == "https://www.ebay.com/itm/42"
     assert good["Ref. eBay status"] == "ok"
     # margem informativa ×100 com 2 casas (mesma formatação das demais margens)
-    esperado = (250.0 * 5.05 - 500.0) / 500.0 * 100
+    esperado = (250.0 * 5.05 - 500.0) / (250.0 * 5.05) * 100
     assert abs(float(good["Margem vs eBay %"]) - esperado) < 0.01
 
     meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))

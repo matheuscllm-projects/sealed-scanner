@@ -40,6 +40,8 @@ except ImportError:
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 POKEMON_CATEGORY_ID = 3
+# Abaixo desta fração do nº de preços do arquivo anterior, a coleta é tratada como degradada.
+MIN_FRACTION_OF_PREVIOUS = 0.5
 
 # Faixas de plausibilidade (USD) por tipo de produto — guard FP-safe.
 # Um preço FORA da faixa do tipo quase sempre é pid errado/variante trocada num
@@ -226,6 +228,18 @@ def main(argv: list[str] | None = None) -> int:
             continue
         out[sku_id] = price
         print(f"  {sku_id:24s} {args.price_field}=${price}")
+
+    # Coleta degradada (tcgcsv vazio/parcial) nunca substitui a referência boa: sem este
+    # guard o arquivo saía vazio com data de hoje e todo produto virava RED em silêncio.
+    try:
+        n_prev = len((json.loads(output_path.read_text(encoding="utf-8")) or {}).get("prices") or {})
+    except (OSError, ValueError, AttributeError):
+        n_prev = 0
+    n_received = len(out) + n_out_of_band   # excluído pela faixa É resposta, não falha
+    if not n_received or n_received < n_prev * MIN_FRACTION_OF_PREVIOUS:
+        print(f"ERRO: só {n_received} de {len(targets)} SKU(s) com preço (arquivo atual tem {n_prev}) — "
+              f"resposta degradada do tcgcsv; {output_path.name} NÃO foi regravado.")
+        return 1
 
     payload = {
         "_comment": (

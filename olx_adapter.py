@@ -59,7 +59,7 @@ import urllib.parse
 import urllib.request
 
 from lib.env import load_dotenv_if_present
-from lib.errors import SourceBlockedError
+from lib.errors import SourceBlockedError, coverage_gaps
 from lib.firecrawl import FirecrawlFetcher  # transporte /scrape compartilhado (Issue #13)
 
 BASE = "https://www.olx.com.br/brasil?q="
@@ -283,7 +283,7 @@ TYPE_TO_QUERY = {
     "Premium Collection": ["premium collection pokemon ingles"],
     "Tin":                ["tin pokemon ingles"],
     "Booster Pack":       ["booster pack pokemon ingles", "booster avulso pokemon"],
-    "Blister Pack":       ["blister pokemon ingles"],
+    "Blister":            ["blister pokemon ingles"],
 }
 
 
@@ -313,6 +313,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
     fetcher = _make_fetcher(olx_cfg)
     all_listings: list[dict] = []
     seen_ids: set[str] = set()
+    empty = 0
     failed = 0  # queries que não entregaram HTML após retry (block ou transitório)
     try:
         for i, query in enumerate(queries):
@@ -331,6 +332,9 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 print(f"  [aviso] busca OLX falhou para '{query}': {exc}")
                 continue
             results = parse_search_results(html)
+            if not results:
+                empty += 1
+                print(f"  [aviso] OLX: 0 anúncios lidos para '{query}' (sem oferta ou layout mudou)")
             slug = query.split()[0]
             kept = 0
             for r in results[:limit_per_query]:
@@ -350,6 +354,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 time.sleep(delay + random.uniform(0, 0.75))
     finally:
         fetcher.close()
+        config.setdefault("_coverage", {})["olx"] = coverage_gaps(failed, empty, len(queries))
 
     # BLOQUEADA honesto só no fim: todas as queries falharam E nada coletado.
     # (Mesma trilha do fix da Amazon no PR #9 — não mascarar block como

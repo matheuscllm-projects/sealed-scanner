@@ -27,7 +27,7 @@ import sealed_arbitrage_scanner as S  # noqa: E402
 def _config(**overrides):
     cfg = {
         "deal_criteria": {"min_total_margin_pct": 0.30,
-                          "review_above_margin_pct": 2.0,
+                          "review_above_margin_pct": 0.6667,
                           "max_reference_age_days": 1},
         "filters": {"min_brazil_price_brl": 0},
         "currency": {"usd_brl": 5.0},
@@ -87,8 +87,8 @@ def test_classify_ebay_ref_margem_e_sem_referencia():
     cfg = _config(references={"classification_source": "ebay"})
     reg = _registry()
     ebay_prices = {"op10-booster-box-en": 250.0}
-    # com referência eBay: margem (250*5 - 888.20)/888.20 = 40.7% -> GREEN
-    row = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 888.20),
+    # com referência eBay: margem (250*5 - 788.20)/1250 = 36.9% -> GREEN
+    row = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 788.20),
                      reg, ebay_prices, cfg)
     assert row.deal_confidence == "GREEN"
     assert row.us_price_usd == 250.0
@@ -116,7 +116,7 @@ def test_starter_deck_excluido_por_scope():
     assert row.deal_confidence == "RED"
     assert row.reject_reason == "tipo_fora_do_escopo"
     # box segue normal com o mesmo config
-    row2 = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 888.20),
+    row2 = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 788.20),
                       reg, {"op10-booster-box-en": 250.0}, cfg)
     assert row2.deal_confidence == "GREEN"
 
@@ -127,7 +127,7 @@ def test_exclude_pokemon_e_noop():
     cfg = _config(scope={"exclude": ["Raw Singles", "Graded Cards",
                                      "Opened Products", "Damaged Products"]})
     reg = _registry()
-    row = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 888.20),
+    row = S.classify(_row("(ING) Caixa de Booster - OP-10 - Royal Blood", 788.20),
                      reg, {"op10-booster-box-en": 250.0}, cfg)
     assert row.deal_confidence == "GREEN"
 

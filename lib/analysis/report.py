@@ -199,7 +199,7 @@ def render_markdown(analysis: dict) -> str:
     lines.append("## Notas e limitações (leia antes de usar)")
     lines.append("")
     lines.append("- Classificação TÉCNICA com rótulos neutros — **a decisão de capital é do operador**; nada aqui é ordem de compra/venda.")
-    lines.append("- A análise é INFORMATIVA e pós-scan: **não altera** a classificação GREEN/YELLOW/RED nem a margem bruta da entrega do scanner.")
+    lines.append("- A análise é INFORMATIVA e pós-scan: **não altera** a classificação GREEN/YELLOW/RED nem a margem venda da entrega do scanner.")
     lines.append("- Pedida ≠ venda realizada: sold real vem SÓ das capturas Terapeak importadas (agregadas por anúncio, não por transação); anúncio ativo eBay é pedida.")
     lines.append("- `lucro_hoje` é projetado para a data de realização (~fim do ciclo de ~24d), não para o preço de agora; FX constante nos horizontes (sem previsão de câmbio).")
     lines.append("- Probabilidades/cenários derivam de comparáveis históricos reais (arquivo tcgcsv, desde 2024-02-08) + regras documentadas — nunca chute; coorte insuficiente → DADOS_INSUFICIENTES.")

@@ -2707,6 +2707,8 @@ skus:
   tcgplayer_group_id: 22873
   tcgplayer_product_id: 476451
   bulk_qty: 36
+  # títulos do eBay são em INGLÊS: "Scarlet & Violet" puro traz todo sub-set; a busca precisa de "base set"
+  ebay_query: "pokemon Scarlet & Violet base set booster pack"
   match:
     # set-base SVI: NUNCA usar "escarlate e violeta" puro (prefixa todo sub-set
     # SV). O matcher casa por palavra inteira, então "escarlate e violeta 1"
@@ -2779,6 +2781,11 @@ skus:
   tcgplayer_group_id: 23266
   tcgplayer_product_id: 505945
   bulk_qty: 50
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['trick or trade']
+    type_terms: ['booster pack', 'mini pack', 'mini booster pack']
+    requires_terms: ['2023']
   match:
     set_terms:
     - trick or trade 2023
@@ -2831,6 +2838,11 @@ skus:
   tcgplayer_group_id: 23561
   tcgplayer_product_id: 579930
   bulk_qty: 35
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['trick or trade']
+    type_terms: ['booster pack', 'mini pack', 'mini booster pack']
+    requires_terms: ['2024']
   match:
     set_terms:
     - trick or trade 2024
@@ -3913,6 +3925,10 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24325
   tcgplayer_product_id: 630430
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_query: "pokemon Black Bolt Binder Collection"
+  ebay_match:
+    type_terms: ['binder collection']
   match:
     set_terms: &id003
     - raio preto
@@ -4019,6 +4035,10 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24326
   tcgplayer_product_id: 630695
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_query: "pokemon White Flare Binder Collection"
+  ebay_match:
+    type_terms: ['binder collection']
   match:
     set_terms: *id008
     type_terms: *id009
@@ -4071,6 +4091,10 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 23821
   tcgplayer_product_id: 593356
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_query: "pokemon Prismatic Evolutions Binder Collection"
+  ebay_match:
+    type_terms: ['binder collection']
   match:
     set_terms: &id010
     - evoluções prismáticas
@@ -4224,6 +4248,10 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 23237
   tcgplayer_product_id: 502004
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_query: "pokemon Scarlet & Violet 151 Binder Collection"
+  ebay_match:
+    type_terms: ['binder collection']
   match:
     set_terms: &id016
     - escarlate e violeta - 151
@@ -7740,6 +7768,11 @@ skus:
   language: EN
   tcgplayer_group_id: 2374
   tcgplayer_product_id: 616303
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['hop s zacian', 'hops zacian']
+    type_terms: ['ex box']
+    requires_terms: []
   match:
     set_terms:
     - zacian
@@ -7820,6 +7853,11 @@ skus:
   language: EN
   tcgplayer_group_id: 2374
   tcgplayer_product_id: 654188
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['latias']
+    type_terms: ['ex box']
+    requires_terms: ['mega']
   match:
     set_terms:
     - latias
@@ -7988,6 +8026,11 @@ skus:
   language: EN
   tcgplayer_group_id: 2374
   tcgplayer_product_id: 654211
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['kangaskhan']
+    type_terms: ['ex box']
+    requires_terms: ['mega']
   match:
     set_terms:
     - kangaskhan
@@ -8158,6 +8201,11 @@ skus:
   language: EN
   tcgplayer_group_id: 2374
   tcgplayer_product_id: 625695
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['team rocket', 'team rockets']
+    type_terms: ['ex box']
+    requires_terms: ['mewtwo']
   match:
     set_terms:
     - equipe rocket
@@ -8319,6 +8367,12 @@ skus:
   language: EN
   tcgplayer_group_id: 24584
   tcgplayer_product_id: 688712
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['first partner']
+    type_terms: ['illustration collection']
+    requires_terms: ['series 2']
+    extra_exclude_terms: ['series 1', 'series 3']
   match:
     set_terms:
     - parceiro inicial
@@ -8404,6 +8458,11 @@ skus:
   language: EN
   tcgplayer_group_id: 2374
   tcgplayer_product_id: 616305
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['charizard ex']
+    type_terms: ['special collection']
+    requires_terms: []
   match:
     set_terms:
     - charizard ex
@@ -9153,6 +9212,12 @@ skus:
   language: EN
   tcgplayer_group_id: 24584
   tcgplayer_product_id: 673436
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    set_terms: ['first partner']
+    type_terms: ['illustration collection']
+    requires_terms: ['series 1']
+    extra_exclude_terms: ['series 2', 'series 3']
   match:
     set_terms:
     - parceiro inicial
@@ -9555,6 +9620,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24073
   tcgplayer_product_id: 610954
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - amigos de jornada
@@ -9611,6 +9680,7 @@ skus:
     - case
     - mini
 - id: mega-evolution-build-battle
+  era_umbrella: true   # "Mega Evolution Perfect Order Build & Battle" é o do sub-set
   name: Mega Evolution Build & Battle Box (English)
   product_type: Build & Battle Box
   set: Mega Evolution
@@ -9619,6 +9689,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24380
   tcgplayer_product_id: 644363
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium', 'delta reign']
   match:
     set_terms:
     - megaevolução 1
@@ -9684,6 +9758,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24448
   tcgplayer_product_id: 662725
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - fogo fantasmagórico
@@ -9749,6 +9827,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24587
   tcgplayer_product_id: 672400
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - equilíbrio perfeito
@@ -9814,6 +9896,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24655
   tcgplayer_product_id: 684454
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - caos ascendente
@@ -9878,6 +9964,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24269
   tcgplayer_product_id: 625677
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - rivais predestinados
@@ -9942,6 +10032,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 24688
   tcgplayer_product_id: 692946
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - escuridão absoluta
@@ -10007,6 +10101,10 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 2906
   tcgplayer_product_id: 247659
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['build battle', 'build and battle']
+    extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
     - golpe fusão
@@ -10072,6 +10170,11 @@ skus:
   bulk_qty: 1
   tcgplayer_group_id: 1815
   tcgplayer_product_id: 121393
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_query: "pokemon Steam Siege prerelease kit"
+  ebay_match:
+    type_terms: ['build battle', 'build and battle', 'prerelease kit', 'pre release kit', 'prerelease box']
+    extra_exclude_terms: ['stadium']
   match:
     set_terms:
     - cerco ao vapor
@@ -10241,6 +10344,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24073
   tcgplayer_product_id: 610934   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag (blister c/ 1 booster, sem promo); variante [Scraggy] 610949 é mais cara e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - amigos de jornada
@@ -10310,6 +10416,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24587
   tcgplayer_product_id: 672412   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag; variante [Makuhita] 672410 é mais cara e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - equilíbrio perfeito
@@ -10328,6 +10437,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24655
   tcgplayer_product_id: 684448   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag; variante [Toxel] 684457 é mais cara e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - caos ascendente
@@ -10345,6 +10457,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24688
   tcgplayer_product_id: 692957   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag; variante [Slowpoke] 692955 é mais cara e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - pitch black
@@ -10361,6 +10476,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24448
   tcgplayer_product_id: 654145   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag; variante [Cottonee] 654151 é mais cara e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - fogo fantasmagórico
@@ -10377,6 +10495,9 @@ skus:
   pack_count: 1
   tcgplayer_group_id: 24269
   tcgplayer_product_id: 624684   # Sleeved Booster Pack — produto físico do "Blister Unitário" Copag (bate a tela do operador: US$11,23); variante [Zarude] 633106 era US$13,43 e inflava a referência (operador 2026-08-15)
+  # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
+  ebay_match:
+    type_terms: ['sleeved booster', 'sleeved booster pack', 'sleeved boosters']
   match:
     set_terms:
     - rivais predestinados

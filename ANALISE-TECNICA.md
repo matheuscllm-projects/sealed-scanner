@@ -7,7 +7,7 @@
 > **aumentar** (queda no curto prazo)?
 
 É uma camada **INFORMATIVA e pós-scan**: não muda NADA do scanner (a
-classificação GREEN/YELLOW/RED, a margem bruta e a entrega seguem idênticas —
+classificação GREEN/YELLOW/RED, a margem venda e a entrega seguem idênticas —
 travado em teste). Os rótulos são **classificação técnica neutra**; a decisão
 de capital é 100% do operador.
 

@@ -56,16 +56,15 @@ def client(tmp_path, monkeypatch):
                 "Tipo": "Booster Box", "Coleção": "Surging Sparks",
                 "Preço US (US$)": "200.0", "Câmbio USD/BRL": "5.0",
                 "Preço US (R$)": "1000.0", "Lucro bruto (R$)": "500.0",
-                "Margem total %": "100.00", "Mais barato que US %": "50.00",
+                "Margem venda %": "50.00", "ROI aquisição %": "100.00",
                 "eBay menor anúncio (US$)": "180.0", "eBay menor anúncio (R$)": "900.0",
-                "Margem vs eBay %": "80.00", "eBay URL": "https://www.ebay.com/itm/9",
+                "Margem vs eBay %": "44.44", "eBay URL": "https://www.ebay.com/itm/9",
                 "Ref. eBay status": "ok",
                 "Confiança do match": "HIGH", "Confiança do deal": "GREEN"}),
-        _row(**{"ID Anúncio": "OLX-2-1", "Título (BR)": "Produto aleatório sem match",
+        _row(**{"ID Anúncio": "OLX-2-1", "Título (BR)": "Produto conhecido sem referência", "SKU": "ssp-etb-en",
                 "Fonte": "olx", "URL": "https://olx/y", "Preço BR (R$)": "50.0",
-                "Margem total %": "0.00",
-                "Confiança do match": "NONE", "Confiança do deal": "RED",
-                "Motivo de rejeição": "sem_match_no_registry"}),
+                "Confiança do match": "REVIEW", "Confiança do deal": "RED",
+                "Motivo de rejeição": "sem_referencia_us"}),
     ]
     meta = {"schema": 1, "game": "pokemon", "route_label": "rota-teste",
             "fx": 5.0, "fx_source": "manual (test)",
@@ -117,13 +116,22 @@ def test_deals_filters(client):
 def test_products_matches_snapshot_grouping(client, tmp_path):
     resp = client.get("/api/products", params={"game": "pokemon"}).json()
     scan_dir = tmp_path / "results" / "unified_20260803_120000"
-    expected = snapshot.group_products(snapshot.collect_rows_unified(scan_dir))
+    expected = snapshot.group_products(
+        snapshot.collect_rows_unified(scan_dir, include_unpriced=True))
     assert resp["count"] == len(expected)
     got_green = next(p for p in resp["products"] if p["bucket"] == "GREEN")
     exp_green = next(g for g in expected if g["bucket"] == "real_opportunities")
     assert got_green["margem_pct"] == exp_green["margem"]     # fonte única, por construção
+    assert got_green["roi_pct"] == exp_green["roi"] == 100.0 and got_green["margem_pct"] == 50.0
     assert got_green["ebay_brl"] == exp_green["ebay_brl"]
     assert got_green["oferta_url"] == "https://liga/x"
+
+
+def test_pagina_escapa_texto_de_terceiro(client):
+    """Título e link vêm de anúncio: HTML dentro deles não pode rodar no painel."""
+    html = client.get("/").text
+    assert "${esc(p.produto)}" in html and "${p.produto}" not in html
+    assert 'href="${p.' not in html          # link só sai por lnk(), que exige http(s)
 
 
 def test_404_when_game_has_no_scan(client):

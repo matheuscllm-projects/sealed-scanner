@@ -30,7 +30,7 @@ def _now_iso(days_ago=0):
 
 def _config(**refs):
     return {
-        "deal_criteria": {"min_total_margin_pct": 0.30, "review_above_margin_pct": 2.0,
+        "deal_criteria": {"min_total_margin_pct": 0.30, "review_above_margin_pct": 0.6667,
                           "max_reference_age_days": 1},
         "filters": {"min_brazil_price_brl": 0},
         "currency": {"usd_brl": 5.0},
@@ -93,13 +93,13 @@ def test_source_e_labels():
 def test_venda_realizada_classifica_e_tcg_vira_informativo(tmp_path):
     _write(tmp_path, sold=_sold(200.0, 3), ebay=_bin(190.0), us={"captured_at": _now_iso(), "prices": {SKU: 300.0}})
     row, _ = _run(tmp_path, price=500.0)
-    # margem bruta pura vs VENDA: (200*5 - 500)/500 = 100%
-    assert row.us_price_usd == 200.0 and row.total_margin_pct == 1.0
+    # margem venda vs VENDA realizada: (200*5 - 500)/1000 = 50%; ROI = 100%
+    assert row.us_price_usd == 200.0 and row.total_margin_pct == 0.5 and row.roi_pct == 1.0
     assert row.deal_confidence == "GREEN" and row.bucket == "real_opportunities"
     assert row.ref_kind == S.REF_KIND_SOLD and row.sold_n == 3
     assert row.sold_url == "https://www.ebay.com/itm/111111111111"
-    # TCG só informativo: 300*5 = 1500 -> margem 200% informativa, não classifica
-    assert row.tcg_ref_usd == 300.0 and row.tcg_ref_brl == 1500.0 and row.tcg_margin_pct == 2.0
+    # TCG só informativo: 300*5 = 1500 -> margem 66,7% informativa, não classifica
+    assert row.tcg_ref_usd == 300.0 and row.tcg_ref_brl == 1500.0 and row.tcg_margin_pct == 0.6667
 
 
 def test_amostra_fina_nunca_green(tmp_path):
@@ -109,7 +109,7 @@ def test_amostra_fina_nunca_green(tmp_path):
     S.apply_sold_reference_guards(rows, ref, _config())
     assert S_row.deal_confidence == "YELLOW" and S_row.bucket == "review_required"
     assert "amostra" in S_row.main_risk.lower()
-    assert S_row.total_margin_pct == 1.0          # margem oficial intocada
+    assert S_row.total_margin_pct == 0.5          # margem oficial intocada
 
 
 def test_sem_venda_cai_no_bin_marcado_e_nunca_green(tmp_path):
@@ -146,9 +146,9 @@ def test_freshness_guard_vale_igual(tmp_path):
     assert stale is not None and row.deal_confidence == "YELLOW"
 
 
-def test_margem_anomala_acima_de_200_vira_red(tmp_path):
+def test_margem_anomala_acima_de_roi_200_vira_red(tmp_path):
     _write(tmp_path, sold=_sold(200.0, 5))
-    row, _ = _run(tmp_path, price=100.0)            # (1000-100)/100 = 900%
+    row, _ = _run(tmp_path, price=100.0)            # margem 90% (ROI 900%)
     assert row.deal_confidence == "RED" and row.reject_reason == "margem_anomala"
 
 
@@ -156,7 +156,7 @@ def test_sem_piso_de_preco_e_threshold_fracao(tmp_path):
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["filters"]["min_brazil_price_brl"] == 0
     assert cfg["deal_criteria"]["min_total_margin_pct"] == 0.30
-    assert cfg["deal_criteria"]["review_above_margin_pct"] == 2.0
+    assert cfg["deal_criteria"]["review_above_margin_pct"] == pytest.approx(2 / 3)
 
 
 def test_config_pokemon_usa_ebay_sold_e_onepiece_segue_tcg():

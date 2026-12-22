@@ -9,7 +9,7 @@ silent failures das outras fontes. Cf. review sealed-reviewer 2026-05-29.
 """
 from __future__ import annotations
 
-__all__ = ["SourceBlockedError"]
+__all__ = ["SourceBlockedError", "coverage_gaps"]
 
 
 class SourceBlockedError(Exception):
@@ -28,3 +28,13 @@ class SourceBlockedError(Exception):
         if hint:
             msg += f" — {hint}"
         super().__init__(msg)
+
+
+def coverage_gaps(failed: int, empty: int, total: int) -> list[str]:
+    """Lacunas de uma fonte por busca, p/ o aviso de coleta incompleta da entrega."""
+    out = []
+    if failed:
+        out.append(f"{failed} de {total} buscas falharam")
+    if empty and empty * 2 > total:       # poucas buscas sem oferta é normal
+        out.append(f"{empty} de {total} buscas sem nenhum anúncio")
+    return out

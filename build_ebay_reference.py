@@ -119,15 +119,20 @@ _ENGLISH_SUFFIX_RE = re.compile(r"\s*\((?:english|ingles|inglês)\)\s*$", re.IGN
 
 def sku_query(sku, game_word: str) -> str:
     """Query de busca do SKU: '<jogo> <nome canônico sem "(English)">'."""
+    if getattr(sku, "ebay_query", ""):
+        return sku.ebay_query
     name = _ENGLISH_SUFFIX_RE.sub("", sku.name or sku.id)
     return " ".join(f"{game_word} {name}".split())
 
 
-def title_passes_gate(title: str, sku) -> bool:
+def title_passes_gate(title: str, sku, foreign_terms=()) -> bool:
     """Gate de título estrito: o anúncio precisa provar que é ESTE SKU selado.
 
     Reusa os termos do registry (mesma semântica whole-word do matcher) e
     adiciona os guards de eBay: não-EN, graded, aberto/usado EN, lote/case.
+    `foreign_terms` = nomes de outros sets (lib.sold_importers.build_foreign_signals):
+    sem eles "Mega Evolution Perfect Order ..." servia de anúncio do set-base
+    "Mega Evolution", que é outro produto.
     """
     if not title:
         return False
@@ -143,18 +148,13 @@ def title_passes_gate(title: str, sku) -> bool:
     norm = S.normalize(title)
     if any(S.contains_term(norm, t) for t in USED_TOKENS_EN):
         return False
-    if not any(S.contains_term(norm, t) for t in sku.set_terms):
-        return False
-    if not any(S.contains_term(norm, t) for t in sku.type_terms):
-        return False
-    if sku.requires_terms and not all(S.contains_term(norm, t) for t in sku.requires_terms):
-        return False
-    if any(S.contains_term(norm, t) for t in sku.exclude_terms):
-        return False
-    return True
+    if any(S.contains_term(norm, t) for t in foreign_terms):
+        return False        # cita OUTRO set do registry
+    return S.title_has_terms(norm, **S.ebay_side_terms(sku))
 
 
-def select_lowest(sku, items: list[dict], ref_usd: float | None) -> dict:
+def select_lowest(sku, items: list[dict], ref_usd: float | None,
+                  foreign_terms=()) -> dict:
     """Menor anúncio plausível dentre os itemSummaries. Função pura (testável).
 
     Retorna a entrada do JSON: {'usd','url','status':'ok','junk_skipped'} ou
@@ -164,7 +164,7 @@ def select_lowest(sku, items: list[dict], ref_usd: float | None) -> dict:
     junk = 0
     for it in items:
         title = it.get("title") or ""
-        if not title_passes_gate(title, sku):
+        if not title_passes_gate(title, sku, foreign_terms):
             continue
         url = it.get("itemWebUrl") or ""
         if not _is_ebay_listing_url(url):
@@ -191,11 +191,11 @@ def select_lowest(sku, items: list[dict], ref_usd: float | None) -> dict:
     return {"status": "sem anúncio plausível"}
 
 
-def _plausible_prices(sku, items: list[dict]) -> list[float]:
+def _plausible_prices(sku, items: list[dict], foreign_terms=()) -> list[float]:
     """Preços USD dos anúncios que passam o gate de título, asc (escadinha)."""
     out: list[float] = []
     for it in items:
-        if not title_passes_gate(it.get("title") or "", sku):
+        if not title_passes_gate(it.get("title") or "", sku, foreign_terms):
             continue
         try:
             usd = float((it.get("price") or {}).get("value"))
@@ -206,13 +206,13 @@ def _plausible_prices(sku, items: list[dict]) -> list[float]:
     return sorted(out)
 
 
-def _plausible_sellers(sku, items: list[dict]) -> int | None:
+def _plausible_sellers(sku, items: list[dict], foreign_terms=()) -> int | None:
     """Nº de vendedores DISTINTOS entre os anúncios plausíveis da página.
     None quando a página não traz seller (fake antigo/resposta mínima)."""
     seen = set()
     any_field = False
     for it in items:
-        if not title_passes_gate(it.get("title") or "", sku):
+        if not title_passes_gate(it.get("title") or "", sku, foreign_terms):
             continue
         seller = ((it.get("seller") or {}).get("username") or "").strip()
         if "seller" in it:
@@ -226,11 +226,14 @@ def build_reference(skus: list, us_prices: dict, client, game_word: str,
                     category_ids: str | None = None, limit: int = 50,
                     limit_skus: int = 0) -> tuple[dict, dict]:
     """Roda a busca SKU a SKU. Retorna (entries, counts). Cliente injetável."""
+    from lib.sold_importers import build_foreign_signals
+    foreign = build_foreign_signals(skus)
     entries: dict[str, dict] = {}
     counts = {"ok": 0, "sem_anuncio": 0, "so_lixo": 0, "erro": 0}
     todo = skus[:limit_skus] if limit_skus else skus
     for i, sku in enumerate(todo, start=1):
         query = sku_query(sku, game_word)
+        foreign_terms = foreign[sku.id]["terms"]
         ref_usd = us_prices.get(sku.id)
         # Piso da BUSCA = o mesmo piso do junk-guard (50% da ref TCG): a busca
         # ordena por preço e devolve só `limit` itens — em SKU popular a janela
@@ -253,14 +256,14 @@ def build_reference(skus: list, us_prices: dict, client, game_word: str,
                 items = client.search(query, category_ids=category_ids, limit=limit,
                                       min_price=min_price)
                 total = None
-            entry = select_lowest(sku, items, ref_usd)
+            entry = select_lowest(sku, items, ref_usd, foreign_terms)
             # Campos ADITIVOS de oferta (análise): nunca mudam status/usd/url.
             if total is not None:
                 entry["active_count"] = total
-            plaus = _plausible_prices(sku, items)
+            plaus = _plausible_prices(sku, items, foreign_terms)
             if plaus:
                 entry["ladder_usd"] = plaus[:5]
-            sellers = _plausible_sellers(sku, items)
+            sellers = _plausible_sellers(sku, items, foreign_terms)
             if sellers is not None:
                 entry["sellers"] = sellers
             if min_price is not None:
