@@ -87,7 +87,9 @@ Erros recorrentes (3 famílias — detalhe no manual):
    refresh. O refresh é best-effort: falha de rede/chave só AVISA e o scan segue
    com a referência anterior (degradação honesta da regra nº 8).
 5. **YELLOW nunca é faixa de margem** — vem de match ambíguo (1 anúncio casa
-   2+ SKUs) ou do rebaixamento GREEN→YELLOW por referência velha (regra 4).
+   2+ SKUs), do rebaixamento GREEN→YELLOW por referência velha (regra 4) ou, em
+   OLX/ML/Amazon, de título que não prova ser inglês
+   (`scope.confirm_english_sources`, 2026-12-22: a caixa Copag saía GREEN).
    A classificação por margem é só GREEN/RED.
 6. **Exclusões documentadas do registry** (decisões do operador, não re-perguntar):
    - **Blister Duplo Heróis Excelsos [Tangela] e [Komala]** ficam FORA (decisão

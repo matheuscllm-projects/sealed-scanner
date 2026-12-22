@@ -21,6 +21,8 @@ class _PagedFetcher:
 
     def get(self, url, **kw):
         self.urls.append(url)
+        if "prod/view" in url:
+            return b"<html><title>(ING) Blister</title></html>"
         n = 1
         if "&page=" in url:
             n = int(url.rsplit("&page=", 1)[1])

@@ -27,7 +27,10 @@ MAX_REPROVADOS = 20
 
 
 def product_block(g: dict, rank: int) -> list[str]:
-    """Um produto: referência de venda, até 5 ofertas da mais barata pra mais cara."""
+    """Um produto: referência de venda e até 5 ofertas, da mais barata pra mais cara. Só as
+    ofertas com o MESMO status do produto: a barata reprovada (preço zero, variante trocada)
+    apareceria em 1º lugar debaixo de "Passaram no corte"."""
+    ofertas = [r for r in g["ladder"] if r["_bucket"] == g["bucket"]]
     if g["sold_mode"] and g["ref_kind"] == "bin_ativo_fallback":
         venda = "Preço pedido nos EUA (anúncio ativo, ninguém pagou ainda)"
     elif g["sold_mode"]:
@@ -39,15 +42,15 @@ def product_block(g: dict, rank: int) -> list[str]:
            f"- **Ofertas**: {g['n_ofertas']} · **Unidades**: {snap.fmt_qtd_total(g)}", "",
            "| Onde | Preço no Brasil | Diferença por unidade | Margem venda % | ROI aquisição % | Links |",
            "|---|---:|---:|---:|---:|---|"]
-    for r in g["ladder"][:MAX_OFERTAS]:
+    for r in ofertas[:MAX_OFERTAS]:
         br, us = snap._to_float(r.get("Preço BR (R$)")), snap._to_float(r.get("Preço US (R$)"))
         dif = us - br if br is not None and us is not None else None
         onde = f"{snap.src(r)} ({snap._cell(r.get('Vendedor') or '') or 'sem nome'})"
         out.append(
             f"| {onde} | {snap.fmt_brl(br)} | {snap.fmt_brl(dif)} | {snap.fmt_pct(r.get('_total'))} | "
             f"{snap.fmt_pct(snap.roi_aquisicao(br, us))} | {snap.links_cell(r, sold_mode=g['sold_mode'])} |")
-    if g["n_ofertas"] > MAX_OFERTAS:
-        out += ["", f"_Mais {g['n_ofertas'] - MAX_OFERTAS} oferta(s) mais caras na entrega completa._"]
+    if resto := g["n_ofertas"] - len(ofertas[:MAX_OFERTAS]):
+        out += ["", f"_Mais {resto} oferta(s) na entrega completa (mais caras ou com outro status)._"]
     if g["suspect"]:
         out += ["", f"> Conferir antes: {snap._cell(snap.group_risco(g))}"]
     return out + [""]
@@ -91,8 +94,8 @@ def render(groups: list[dict], meta: dict, scan_name: str, stamp: str) -> str:
             "- **ROI aquisição %**: o mesmo lucro dividido pelo que você pagou. Compra 70, venda 100: "
             "ROI 42,9%. Só informativo.",
             "- As duas são brutas: sem frete, taxa, IOF nem lote.",
-            "- **🟡**: o anúncio serve para mais de um produto, há poucas vendas nos EUA, ou a "
-            "referência está velha.", ""]
+            "- **🟡**: o anúncio serve para mais de um produto, há poucas vendas nos EUA, a "
+            "referência está velha, ou o título não diz que é em inglês.", ""]
     return "\n".join(out)
 
 

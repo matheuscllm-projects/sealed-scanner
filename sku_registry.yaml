@@ -9622,7 +9622,7 @@ skus:
   tcgplayer_product_id: 610954
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -9691,7 +9691,7 @@ skus:
   tcgplayer_product_id: 644363
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium', 'delta reign']
   match:
     set_terms:
@@ -9760,7 +9760,7 @@ skus:
   tcgplayer_product_id: 662725
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -9829,7 +9829,7 @@ skus:
   tcgplayer_product_id: 672400
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -9898,7 +9898,7 @@ skus:
   tcgplayer_product_id: 684454
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -9966,7 +9966,7 @@ skus:
   tcgplayer_product_id: 625677
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -10034,7 +10034,7 @@ skus:
   tcgplayer_product_id: 692946
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -10103,7 +10103,7 @@ skus:
   tcgplayer_product_id: 247659
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_match:
-    type_terms: ['build battle', 'build and battle']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit']
     extra_exclude_terms: ['stadium']   # Stadium = outro produto, maior
   match:
     set_terms:
@@ -10173,7 +10173,7 @@ skus:
   # título em INGLÊS (eBay, e às vezes OLX/ML): os termos PT de `match` não o reconheciam
   ebay_query: "pokemon Steam Siege prerelease kit"
   ebay_match:
-    type_terms: ['build battle', 'build and battle', 'prerelease kit', 'pre release kit', 'prerelease box']
+    type_terms: ['build battle box', 'build and battle box', 'build battle kit', 'build and battle kit', 'prerelease kit', 'pre release kit', 'prerelease box']
     extra_exclude_terms: ['stadium']
   match:
     set_terms:

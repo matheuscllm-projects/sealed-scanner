@@ -148,6 +148,10 @@ def title_passes_gate(title: str, sku, foreign_terms=()) -> bool:
     norm = S.normalize(title)
     if any(S.contains_term(norm, t) for t in USED_TOKENS_EN):
         return False
+    from lib.sold_importers import detect_lot, single_from_product
+    if single_from_product(title, norm) or (
+            not sku.product_type.endswith("Case") and detect_lot(title)[0]):
+        return False        # carta tirada da caixa, ou caixa com N unidades
     if any(S.contains_term(norm, t) for t in foreign_terms):
         return False        # cita OUTRO set do registry
     return S.title_has_terms(norm, **S.ebay_side_terms(sku))

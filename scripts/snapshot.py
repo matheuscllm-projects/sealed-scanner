@@ -348,7 +348,7 @@ def md_link(label: str, url: str) -> str:
     remote-control, 2026-08-04) — %28/%29 abre igual no site. O adapter já
     sanitiza na coleta (liga_adapter._sanitize_product_url); aqui é a mesma
     defesa pra CSVs antigos re-snapshotados."""
-    if not url:
+    if not url or not url.lower().startswith(("http://", "https://")):
         return label
     url = quote(url, safe="%/?&=:+,*")
     return f"[{label}]({url})"
@@ -887,11 +887,11 @@ def main() -> None:
             lines.append("")
             if sold_is_ref:
                 # contrato duro: toda linha com [oferta] E link de referência
-                lines.append("| Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Links |")
-                lines.append("|---|---|---:|---:|---:|---:|---|")
+                lines.append("| Status | Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Links |")
+                lines.append("|---|---|---|---:|---:|---:|---:|---|")
             else:
-                lines.append("| Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Oferta |")
-                lines.append("|---|---|---:|---:|---:|---:|---|")
+                lines.append("| Status | Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Oferta |")
+                lines.append("|---|---|---|---:|---:|---:|---:|---|")
             for x in g["ladder"]:
                 vendedor = _cell(x.get("Vendedor") or "") or "—"
                 oferta_url = (x.get("URL") or "").strip()
@@ -899,7 +899,7 @@ def main() -> None:
                 if sold_is_ref:
                     oferta = links_cell(x, sold_mode=True)
                 lines.append(
-                    f"| {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
+                    f"| {_bucket_label(x['_bucket'], x.get('_total'))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
                     f"{fmt_brl(x.get('Preço BR (R$)'))} | {fmt_pct(x.get('_total'))} | {fmt_pct(roi_aquisicao(_to_float(x.get('Preço BR (R$)')), _to_float(x.get('Preço US (R$)'))))} | {oferta} |"
                 )
             lines.append("")

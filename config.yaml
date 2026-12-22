@@ -312,6 +312,9 @@ scope:
   # Fontes new-first (liga/olx/mercadolivre/amazon) NÃO entram aqui (não exigem
   # token de lacre; o gate global de "aberto/usado" já as protege). Enjoei já
   # listado p/ quando o adapter for construído; inócuo enquanto não for fonte.
+  # Fontes em que a edição brasileira domina: sem "inglês/english/EN" no título, a oferta
+  # que seria GREEN sai YELLOW para conferir o idioma (2026-12-22).
+  confirm_english_sources: [olx, mercadolivre, amazon]
   sealed_only_sources:
     - enjoei
 

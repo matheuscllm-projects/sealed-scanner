@@ -30,13 +30,19 @@ corte compara o valor exato (29,996% não passa mais). Relatórios antigos não 
 - `build_us_reference.py`: resposta vazia ou com menos da metade dos preços não apaga a
   referência anterior (sai com código 1).
 
+- OLX/ML/Amazon: "Booster Box Fagulhas Impetuosas" (edição Copag) casava o SKU inglês e
+  saía GREEN. Sem "inglês/english/EN" no título agora é YELLOW; JP, KOR, tailandês etc. saem.
+- Vendas do eBay: carta promo, fichário ou jumbo tirado da caixa, e caixa com N pacotes
+  vendida como 1, não entram mais na referência.
+- `snapshot_friendly.py` e a escada da entrega mostram o status de cada oferta.
+
 **Falha que aparece.** `run_meta.json` ganha `source_status`; a entrega avisa coleta
 incompleta, câmbio de reserva e quantos anúncios ficaram fora por motivo.
 
 **Outros.** `snapshot_friendly.py` refeito: somava scans antigos e dizia "compre agora";
 agora lê o mesmo scan da entrega e não recomenda. Painel: texto e link de anúncio
 escapados, venda e ROI expostos. Uma suíte por correção em `test_revisao_2026_12_22.py`,
-`test_margem_sobre_venda.py`, `test_liga_pagination.py` e `test_coleta_incompleta.py`.
+`test_segunda_revisao_2026_12_22.py`, `test_margem_sobre_venda.py`, `test_liga_pagination.py` e `test_coleta_incompleta.py`.
 
 ## 2026-09-04 — referência do DIA garantida pelo runner canônico
 

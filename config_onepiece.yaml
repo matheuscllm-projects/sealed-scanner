@@ -154,6 +154,9 @@ scope:
     # 1ª classe no registry, pedido BUSCAR do operador.)
     - Starter Deck
     - Starter Deck Display
+  # Fontes em que a edição brasileira domina: sem "inglês/english/EN" no título, a oferta
+  # que seria GREEN sai YELLOW para conferir o idioma (2026-12-22).
+  confirm_english_sources: [olx, mercadolivre, amazon]
   sealed_only_sources:
     - enjoei
 

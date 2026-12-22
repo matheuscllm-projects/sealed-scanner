@@ -34,7 +34,7 @@ class _FakeFetcher:
         self.urls.append(url)
         if "cards/search" in url:          # URL de listagem de categoria
             return self.cat_html
-        return b"<html></html>"          # página de produto vazia → 0 anúncios
+        return b"<html><title>(ING) Blister</title></html>"   # página de produto vazia → 0 anúncios
 
     def close(self):
         pass

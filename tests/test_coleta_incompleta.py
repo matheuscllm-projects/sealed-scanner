@@ -30,7 +30,7 @@ class _Fetcher:
             if p in self.ruins:
                 raise TimeoutError("x")
             self.produtos.append(p)
-            return b"<html></html>"
+            return b"<html><title>(ING) Blister</title></html>"
         categ = int(url.split("categ%3D")[1].split("+")[0])
         got = self.pages.get((categ, int(url.split("&page=")[1]) if "&page=" in url else 1), [])
         if isinstance(got, Exception):

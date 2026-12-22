@@ -540,10 +540,13 @@ def _read_digit_divs(container, class_to_digit: dict[str, str], label_cls: str) 
         digit = next((class_to_digit[c] for c in cls_list if c in class_to_digit), None)
         if digit is None:
             if wrapper & set(cls_list):
-                return None
+                out += "~"      # dígito perdido ou separador de milhar desenhado de outro jeito
             continue
         out += digit
-    return None if not out or "?" in out else out
+    # Só é milhar se houver dígito antes e exatamente 3 depois ("1~299,90"); no resto é
+    # dígito perdido e o preço sai fora ("~299,90" era R$ 1.299,90 ou R$ 2.299,90?).
+    out = re.sub(r"(?<=\d)~(?=\d{3}(?!\d))", ",", out)
+    return None if not out or "?" in out or "~" in out else out
 
 
 def _decode_qty_block(qty_div, class_to_digit: dict[str, str]) -> int | None:
@@ -592,6 +595,7 @@ def _category_url(categ: int, base: str = LIGA_BASE, page: int = 1) -> str:
 
 
 DEFAULT_MAX_CATEGORY_PAGES = 10
+FULL_PAGE = 50      # página com isto ou mais é "cheia": depois dela costuma haver outra
 
 
 def _try(fn, attempts: int, delay: float, retry_empty: bool = False):
@@ -634,9 +638,10 @@ def list_category_products(fetcher: "_Fetcher", categ: int, base: str = LIGA_BAS
 
     out: list[dict] = []
     seen: set[int] = set()
+    full = True         # a página 1, e a que vem depois de uma cheia, não deveria vir vazia
     for page_n in range(1, max_pages + 1):
         try:
-            products = _try(lambda: _read(page_n), attempts, delay, retry_empty=page_n == 1)
+            products = _try(lambda: _read(page_n), attempts, delay, retry_empty=full)
         except Exception as exc:
             if page_n == 1:
                 raise
@@ -646,8 +651,11 @@ def list_category_products(fetcher: "_Fetcher", categ: int, base: str = LIGA_BAS
             gaps.append(f"categ={categ} da página {page_n} em diante não abriu")
             break
         new = [p for p in products if p["pcode"] not in seen]
+        if not products and full and page_n > 1:
+            gaps.append(f"categ={categ}: página {page_n} veio vazia depois de uma cheia")
         if not new:
             break
+        full = len(products) >= FULL_PAGE
         seen.update(p["pcode"] for p in new)
         out.extend(new)
         if page_n == max_pages > 1:
@@ -714,12 +722,18 @@ def _name_product_type(name: str) -> str:
     return ""
 
 
+_BLOCK_TITLE_RE = re.compile(r"just a moment|um momento|attention required|access denied", re.I)
+
+
 def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
                        set_map: dict | None = None,
-                       type_map: dict | None = None) -> list[dict]:
+                       type_map: dict | None = None,
+                       stats: dict | None = None) -> list[dict]:
     """Extrai todas as ofertas (vendedor/preço/idioma/condição) de uma página de produto.
 
-    `set_map`/`type_map` = traduções PT→EN do perfil do jogo (None = Pokémon)."""
+    `set_map`/`type_map` = traduções PT→EN do perfil do jogo (None = Pokémon).
+    `stats["unread"]` soma as ofertas com preço ilegível. Página sem título e sem loja
+    (bloqueio do Cloudflare) levanta, para ganhar nova tentativa e entrar nas lacunas."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html_text, "lxml")
@@ -732,6 +746,9 @@ def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
         product_title_raw = title_tag["content"].split("|")[0].strip()
     elif soup.title:
         product_title_raw = soup.title.get_text().split("|")[0].strip()
+    if not soup.select_one("div.store") and (
+            not product_title_raw or _BLOCK_TITLE_RE.search(product_title_raw)):
+        raise RuntimeError("página sem produto (bloqueio?)")
     product_title = _translate_title(product_title_raw, set_map=set_map, type_map=type_map)
 
     # Decoder das classes ofuscadas (sprite específico desta página)
@@ -771,6 +788,8 @@ def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
         })
     if unread:
         print(f"      [aviso] {unread} oferta(s) com preço ilegível ficaram FORA: {product_url}")
+        if stats is not None:
+            stats["unread"] = stats.get("unread", 0) + unread
     return listings
 
 
@@ -823,7 +842,9 @@ def fetch_listings(config: dict) -> list[dict]:
     # O que ficou de fora deste scan; o orquestrador leva p/ o cabeçalho da entrega.
     gaps: list[str] = []
     lost_products = 0
-    only_other_lang = 0
+    only_other_lang = unread = 0
+    page_stats: dict = {}
+    other_langs = set(LANG_MAP.values()) - keep_langs
     # Nova tentativa e páginas extras só no modo grátis: no scraperapi cada página é paga.
     attempts, max_pages = (1, 1) if mode == "scraperapi" else (
         2, int(liga_cfg.get("max_category_pages", DEFAULT_MAX_CATEGORY_PAGES)))
@@ -863,9 +884,10 @@ def fetch_listings(config: dict) -> list[dict]:
                         prod["url"],
                         render=True, wait_for_selector=".new-price",
                     )
+                    page_stats.clear()      # a 2ª tentativa não soma com a 1ª
                     return parse_product_page(raw.decode("utf-8", errors="replace"),
-                                              prod["url"], fetcher,
-                                              set_map=set_map, type_map=type_map)
+                                              prod["url"], fetcher, set_map=set_map,
+                                              type_map=type_map, stats=page_stats)
 
                 try:
                     listings = _try(_read_product, attempts, delay)
@@ -876,8 +898,13 @@ def fetch_listings(config: dict) -> list[dict]:
                     lost_products += 1
                     continue
                 # Bandeira de outro idioma dentro da página "(ING)" = loja vendendo a cópia
-                # PT-BR: preço de um produto, revenda do outro. Sem bandeira, fica.
-                kept = [x for x in listings if not x["lang"] or x["lang"] in keep_langs]
+                # PT-BR: preço de um produto, revenda do outro. Sem bandeira, ou com rótulo
+                # que não conhecemos, fica (e avisa): perder tudo por um rótulo novo é pior.
+                unread += page_stats.get("unread", 0)
+                kept = [x for x in listings if x["lang"] not in other_langs]
+                novos = {x["lang"] for x in kept} - keep_langs - {""}
+                if novos:
+                    print(f"      [aviso] pcode={prod['pcode']}: idioma desconhecido {sorted(novos)}")
                 if len(kept) < len(listings):
                     print(f"      [aviso] pcode={prod['pcode']}: {len(listings) - len(kept)} "
                           "oferta(s) de outro idioma ficaram FORA")
@@ -897,6 +924,8 @@ def fetch_listings(config: dict) -> list[dict]:
         _fetch_sprite_decoded.__dict__.pop("_cache", None)  # sprite muda a cada render
         if lost_products:
             gaps.append(f"{lost_products} página(s) de produto não abriram")
+        if unread:
+            gaps.append(f"{unread} oferta(s) com preço ilegível")
         if only_other_lang:
             gaps.append(f"{only_other_lang} produto(s) só com oferta de outro idioma")
         config.setdefault("_coverage", {})["liga"] = gaps

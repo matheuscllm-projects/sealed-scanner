@@ -344,6 +344,10 @@ def _derive_queries(registry: list[dict]) -> list[str]:
             continue
         for q in TYPE_TO_QUERY.get(sku.get("product_type", ""), []):
             queries.add(q)
+    sem_busca = {t for t in (x.get("product_type", "") for x in registry) if t not in TYPE_TO_QUERY}
+    if sem_busca:
+        print(f"  [aviso] ML: sem busca própria p/ {', '.join(sorted(sem_busca))} "
+              "(só aparecem se outra busca os trouxer)")
     return sorted(queries)
 
 

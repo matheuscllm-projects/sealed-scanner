@@ -121,7 +121,13 @@ def results_root_for(game: str, script_dir: Path) -> Path:
 
 
 # Idiomas não-ingleses que invalidam o match (vendemos EN no TCGPlayer).
-NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines", "chinesa")
+# Siglas e idiomas que nenhum exclude_terms do registry cobre: barram o match.
+NON_EN_CODE_TOKENS = ("jp", "jap", "jpn", "kor", "thai", "tailandes", "tailandesa",
+                      "indonesio", "indonesia")
+NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines",
+                          "chinesa") + NON_EN_CODE_TOKENS
+# Prova de que o anúncio é da edição em inglês (scope.confirm_english_sources).
+_ENGLISH_RE = re.compile(r"\b(?:ingles|inglesa|english|ing|eng|en)\b")
 # Padrão de numeração de carta avulsa, ex.: "238/191".
 CARD_NUMBER_RE = re.compile(r"\b\d{1,3}\s*/\s*\d{1,3}\b")
 
@@ -568,6 +574,8 @@ def match_listing(title: str, registry: list[Sku], sealed_only: bool = False) ->
     if sealed_only and not looks_sealed(title):
         return []
     norm = normalize(title)
+    if any(tok in NON_EN_CODE_TOKENS for tok in norm.split()):
+        return []
     candidates: list[Sku] = []
     for sku in registry:
         if title_has_terms(norm, sku.set_terms, sku.type_terms,
@@ -638,6 +646,18 @@ def compute_ebay_margin(price_brl: float, ebay_usd: float, fx: float) -> tuple[f
 # --------------------------------------------------------------------------
 # Classificação
 # --------------------------------------------------------------------------
+def needs_english_proof(row: ScanRow, config: dict) -> bool:
+    """Fonte onde a edição brasileira domina e o título não prova o inglês.
+
+    Os nomes de set em português estão no registry (a Liga traduz o título e já filtra
+    por idioma), então "Booster Box Fagulhas Impetuosas" na OLX casava o SKU inglês e
+    saía GREEN com a referência de um produto mais caro."""
+    sources = {str(s).lower() for s in
+               (config.get("scope") or {}).get("confirm_english_sources") or []}
+    return ((row.source or "").lower() in sources
+            and not _ENGLISH_RE.search(normalize(row.title_br)))
+
+
 def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict) -> ScanRow:
     criteria = config["deal_criteria"]
     min_total = criteria["min_total_margin_pct"]
@@ -783,6 +803,12 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
             "trocada (ex.: acessório/fichário avulso casando SKU caro). Verifique antes de comprar."
         )
         row.recommended_action = "Abrir o anúncio e confirmar que é o produto selado correto"
+    elif total_m >= min_total and needs_english_proof(row, config):
+        row.deal_confidence = "YELLOW"
+        row.bucket = "review_required"
+        row.main_risk = ("Título não diz que é em inglês: pode ser a edição em português "
+                         "(Copag), que vale bem menos que a referência")
+        row.recommended_action = "Confirmar o idioma no anúncio"
     elif total_m >= min_total:
         row.deal_confidence = "GREEN"
         row.bucket = "real_opportunities"
@@ -792,7 +818,8 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.deal_confidence = "RED"
         row.bucket = "rejected"
         row.reject_reason = "margem_total_abaixo_do_minimo"
-        row.main_risk = f"Margem venda {total_m:.1%} abaixo do mínimo de {min_total:.0%}"
+        casas = 1 if round(total_m, 3) < min_total else 3   # 29,995% não aparece como "30,0%"
+        row.main_risk = f"Margem venda {total_m:.{casas}%} abaixo do mínimo de {min_total:.0%}"
         row.recommended_action = "Ignorar"
     return row
 

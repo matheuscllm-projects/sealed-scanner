@@ -43,8 +43,8 @@ CONTEXTO E AVISOS:
 - Anúncios são locais: vendedor pode exigir encontro presencial. Para
   arbitragem nacional, filtrar por sellers com envio (não implementado).
 - Maioria dos boxes na OLX vem em PT-BR (edição brasileira da COPAG). O
-  matcher filtra via exclude_terms ("portugues"/"portuguesa" + nomes de
-  sets em PT). Em geral só passa quem explicita "Inglês" no título.
+  matcher barra quem diz "português"; sem "inglês" no título a oferta nunca
+  passa de YELLOW (config scope.confirm_english_sources).
 """
 from __future__ import annotations
 
@@ -296,6 +296,10 @@ def _derive_queries(registry: list[dict]) -> list[str]:
         qs = TYPE_TO_QUERY.get(sku.get("product_type", ""), [])
         for q in qs:
             queries.add(q)
+    sem_busca = {t for t in (x.get("product_type", "") for x in registry) if t not in TYPE_TO_QUERY}
+    if sem_busca:
+        print(f"  [aviso] OLX: sem busca própria p/ {', '.join(sorted(sem_busca))} "
+              "(só aparecem se outra busca os trouxer)")
     return sorted(queries)
 
 
