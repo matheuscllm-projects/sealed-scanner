@@ -64,6 +64,8 @@ def render(groups: list[dict], meta: dict, scan_name: str, stamp: str) -> str:
     gaps = snap.coverage_gaps(meta)
     if gaps:
         out += ["⚠️ **Coleta incompleta** (pode faltar oferta): " + " · ".join(gaps), ""]
+    for note in snap.new_set_notes(meta):
+        out += [note, ""]
     if "fallback" in str(meta.get("fx_source") or ""):
         out += ["⚠️ **A cotação do dia não abriu**: foi usado o dólar fixo do config. "
                 "Confira o câmbio antes de confiar nas margens.", ""]

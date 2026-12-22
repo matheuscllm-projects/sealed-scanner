@@ -39,6 +39,11 @@ except ImportError:
     sys.exit(2)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from lib import new_sets
+
 POKEMON_CATEGORY_ID = 3
 # Abaixo desta fração do nº de preços do arquivo anterior, a coleta é tratada como degradada.
 MIN_FRACTION_OF_PREVIOUS = 0.5
@@ -119,12 +124,14 @@ BANDS_BY_GAME: dict[str, dict[str, tuple[float, float]]] = {
 GAME_PROFILES: dict[str, dict] = {
     "pokemon": {
         "registry": "sku_registry.yaml",
+        "config": "config.yaml",
         "output": "data/us_reference.json",
         "category_id": POKEMON_CATEGORY_ID,
         "bands": "pokemon",
     },
     "onepiece": {
         "registry": "sku_registry_onepiece.yaml",
+        "config": "config_onepiece.yaml",
         "output": "data/us_reference_onepiece.json",
         "category_id": 68,   # One Piece Card Game (catálogo EN do TCGplayer)
         "bands": "onepiece",
@@ -260,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"SKUs com preço: {len(out)} de {len(targets)}")
     if n_out_of_band:
         print(f"[GUARD] {n_out_of_band} SKU(s) excluído(s) por preço fora da faixa do tipo.")
+    config = yaml.safe_load((SCRIPT_DIR / profile["config"]).read_text(encoding="utf-8")) or {}
+    new_sets.refresh(args.game, category_id, skus, config, output_path.parent, fetch_json)
     return 0
 
 

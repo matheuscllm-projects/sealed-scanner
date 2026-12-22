@@ -68,6 +68,7 @@ references:
   # nunca classifica). ebay_file fica p/ eventual retorno ao modo ebay.
   classification_source: tcg
   ebay_file: data/ebay_reference_onepiece.json
+  ignored_new_sets: []   # group_ids do tcgcsv que o alarme de lançamento novo deve calar
 
 # Fontes default DESTE perfil: só Liga (OLX/ML/Amazon têm queries de busca
 # Pokémon hardcoded — cobertura OP dessas fontes é backlog, não silêncio).

@@ -33,6 +33,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import sealed_arbitrage_scanner as s
+from lib import new_sets
 from lib.errors import SourceBlockedError
 
 # Amazon é OPT-IN (fora do default): sob anti-bot pesado seu fallback Firecrawl
@@ -274,6 +275,7 @@ def run(args: argparse.Namespace) -> int:
                 {"source": i["source"], "status": i["status"], "n_listings": i["n_listings"],
                  "gaps": (config.get("_coverage") or {}).get(i["source"]) or []}
                 for i in summaries],
+            "new_sets": new_sets.load(SCRIPT_DIR / "data", game),
             "stamp": stamp,
         }
         (out_dir / "run_meta.json").write_text(
