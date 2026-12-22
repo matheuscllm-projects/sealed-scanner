@@ -268,6 +268,63 @@ def looks_sealed(title: str) -> bool:
     return any(contains_term(norm, tok) for tok in _SEALED_TOKENS)
 
 
+# Títulos que casam o produto certo mas não são ele inteiro, novo e original (2026-12-22).
+# Negação ("sem amassados", "não é réplica") é retirada antes de procurar.
+_DEFECT = r"amassad\w*|avaria\w*|rasgad\w*|furad\w*|defeitos?"
+_FAKE = (r"re ?lacrad\w*|re ?sealed|repack\w*|reembalad\w*|replicas?|falsificad\w*|falsos?|fake|"
+         r"prox(?:y|ies)|fan ?made")
+_NEGATED_RE = re.compile(
+    rf"\b(?:sem|nao|nunca|zero)(?: (?:e|eh|foi|ha|tem|esta|nenhum|nenhuma|qualquer))* (?:{_DEFECT}|{_FAKE})\b")
+_FAKE_RE = re.compile(rf"\b(?:{_FAKE}|nao (?:e |eh )?(?:original|oficial|licenciad\w*))\b")
+_HALF_RE = re.compile(
+    r"\b(?:meia|meio|half|metade)(?: (?:de|da|do|uma?|booster|elite trainer))* (?:caixa|box|display|case|etb)\b")
+_HALF_SYMBOL_RE = re.compile(r"(?:½|\b1/2)\s*(?:caixa|box|booster box|display)\b")
+_DEFECT_RE = re.compile(rf"\b(?:{_DEFECT})\b")
+# "pré-venda" ≠ "pré-lançamento": Kit de Pré-Lançamento é produto (Build & Battle).
+_PRESALE_RE = re.compile(r"\b(?:pre ?vendas?|pre ?sale|pre ?orders?|(?:pre|sob) ?encomendas?|reserva antecipada)\b")
+_CASE_RE = re.compile(r"\bcases?\b|\bacrilic[oa]s?\b")
+_LOT_RE = re.compile(
+    r"\blotes?\b|\bkits? (?:com |de )?\d+\b|\bx[2-9]\b|(?<!em )\b[2-9]x\b(?! (?:sem juros|de r))|"
+    r"\b(?:[2-9]|1[0-2]) (?:etbs|caixas|boxes|displays|bundles|blisters|unidades|unid)\b"
+    r"(?! (?:disponiveis|em estoque))")
+_BOOSTER_COUNT_RE = re.compile(r"\b(\d+) (?:boosters|packs|pacotes|pacotinhos|envelopes)\b")   # plural: "Vol. 2 Booster Box"
+_MIN_PACKS_IN_BOX = 24   # One Piece; Pokémon tem 36
+
+
+def fake_or_partial(title: str) -> tuple[str, str] | None:
+    """(motivo, risco) quando o título diz que não é o produto original e inteiro; senão None."""
+    norm = _NEGATED_RE.sub(" ", normalize(title))
+    if _FAKE_RE.search(norm):
+        return "relacrado_ou_replica", "Título diz que é relacrado, reembalado ou não original"
+    if _HALF_RE.search(norm) or _HALF_SYMBOL_RE.search((title or "").lower()):
+        return "parte_do_produto", "Título diz que é só parte da caixa (meia caixa)"
+    return None
+
+
+def title_doubt(title: str, sku) -> str | None:
+    """Motivo para conferir o anúncio à mão antes de virar GREEN; None = título limpo.
+
+    Cada trava cede quando a palavra faz parte do próprio produto (SKU de case ou display)."""
+    norm = _NEGATED_RE.sub(" ", normalize(title))
+    ptype = (sku.product_type or "").lower()
+    if _PRESALE_RE.search(norm):
+        return "Título fala em pré-venda ou encomenda: o produto só chega depois, e o preço pode mudar até lá"
+    if _DEFECT_RE.search(norm):
+        return "Título fala em caixa amassada ou com defeito: vale menos que a referência"
+    if not re.search(r"\b(?:case|display)\b", ptype):
+        if _CASE_RE.search(norm):
+            return "Título fala em case: pode ser só o protetor de acrílico, ou a caixa fechada com várias"
+        # "Booster Bundle (x6 Packs)" descreve o conteúdo; num pacote avulso é lote.
+        units = norm if "pack" in ptype else re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", norm)
+        if _LOT_RE.search(units):
+            return "Título parece kit ou lote: o preço pode não ser de uma unidade inteira"
+    if ptype.endswith("booster box"):
+        count = _BOOSTER_COUNT_RE.search(norm)
+        if count and int(count.group(1)) < _MIN_PACKS_IN_BOX:
+            return f"Título fala em {count.group(1)} pacotes, menos que uma caixa inteira"
+    return None
+
+
 # --------------------------------------------------------------------------
 # Config e registry
 # --------------------------------------------------------------------------
@@ -568,7 +625,7 @@ def match_listing(title: str, registry: list[Sku], sealed_only: bool = False) ->
         return []
     # Produto explicitamente ABERTO/USADO/INCOMPLETO nunca é compra de selado
     # (rejeição global, validada zero-regressão).
-    if looks_used(title):
+    if looks_used(title) or fake_or_partial(title):
         return []
     # Fonte secondhand-first: "usado até provar lacre" — sem token de lacre, barra.
     if sealed_only and not looks_sealed(title):
@@ -658,6 +715,17 @@ def needs_english_proof(row: ScanRow, config: dict) -> bool:
             and not _ENGLISH_RE.search(normalize(row.title_br)))
 
 
+def _review_doubts(row: ScanRow, sku: Sku, config: dict) -> list[tuple[str, str]]:
+    """(risco, ação) de cada dúvida que o título deixa numa oferta com margem para GREEN."""
+    doubts = []
+    if risk := title_doubt(row.title_br, sku):
+        doubts.append((risk, "abrir o anúncio e conferir o que está à venda"))
+    if needs_english_proof(row, config):
+        doubts.append(("Título não diz que é em inglês: pode ser a edição em português "
+                       "(Copag), que vale bem menos que a referência", "confirmar o idioma no anúncio"))
+    return doubts
+
+
 def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict) -> ScanRow:
     criteria = config["deal_criteria"]
     min_total = criteria["min_total_margin_pct"]
@@ -682,6 +750,8 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         if looks_used(row.title_br):
             row.reject_reason = "produto_aberto_usado"
             row.main_risk = "Título sinaliza produto aberto/usado/incompleto — fora do escopo de selado"
+        elif problem := fake_or_partial(row.title_br):
+            row.reject_reason, row.main_risk = problem
         elif sealed_only and not looks_sealed(row.title_br):
             row.reject_reason = "lacre_nao_confirmado"
             row.main_risk = "Fonte de usados sem prova de lacre no título — não confirmável como selado"
@@ -803,12 +873,11 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
             "trocada (ex.: acessório/fichário avulso casando SKU caro). Verifique antes de comprar."
         )
         row.recommended_action = "Abrir o anúncio e confirmar que é o produto selado correto"
-    elif total_m >= min_total and needs_english_proof(row, config):
+    elif total_m >= min_total and (doubts := _review_doubts(row, sku, config)):
         row.deal_confidence = "YELLOW"
         row.bucket = "review_required"
-        row.main_risk = ("Título não diz que é em inglês: pode ser a edição em português "
-                         "(Copag), que vale bem menos que a referência")
-        row.recommended_action = "Confirmar o idioma no anúncio"
+        row.main_risk = ". ".join(risk for risk, _ in doubts)
+        row.recommended_action = " e ".join(action for _, action in doubts).capitalize()
     elif total_m >= min_total:
         row.deal_confidence = "GREEN"
         row.bucket = "real_opportunities"

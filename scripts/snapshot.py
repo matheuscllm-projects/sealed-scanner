@@ -115,6 +115,8 @@ DISCARD_LABELS = {
     "produto_aberto_usado": "aberto/usado",
     "nao_e_selado": "carta avulsa ou acessório",
     "lacre_nao_confirmado": "sem prova de lacre",
+    "relacrado_ou_replica": "relacrado ou réplica",
+    "parte_do_produto": "meia caixa",
 }
 
 
@@ -337,6 +339,7 @@ import sys
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from lib.chat_format import reference_price
+from lib.new_sets import notes as new_set_notes
 
 def md_link(label: str, url: str) -> str:
     """Link markdown clicável. Percent-encoda chars inválidos (espaço, aspas,
@@ -796,6 +799,7 @@ def main() -> None:
     gaps = coverage_gaps(meta)
     if gaps:
         lines.append("⚠️ **Coleta incompleta** (pode faltar oferta): " + " · ".join(gaps))
+    lines.extend(new_set_notes(meta))
     lines.append("")
     lines.append(
         f"**Produtos**: 🟢 GREEN = {g_green} · 🟡 YELLOW = {g_yellow} · "

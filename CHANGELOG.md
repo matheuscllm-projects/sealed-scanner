@@ -3,6 +3,17 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-22 — travas de título e alarme de lançamento novo
+
+**Travas de título.** Meia caixa, relacrado/reembalado e réplica não casam mais com o produto
+(RED com motivo próprio, contado no rodapé da entrega). Pré-venda, caixa amassada ou com
+defeito, case, kit/lote e caixa com menos de 24 pacotes: o que seria GREEN sai YELLOW, com o
+motivo. "Sem amassados", "não é réplica", "Kit Pré-Lançamento" e SKU de case/display passam.
+
+**Alarme de lançamento novo.** Coleção recente do TCGplayer com produto lacrado e sem SKU no
+registry aparece no topo da entrega e no console. Usa o tcgcsv, gratuito, já consultado antes
+de cada scan; se a consulta falhar, o scan segue e a entrega diz que não conferiu.
+
 ## 2026-12-22 — verde exige 5 vendas no eBay
 
 Decisão do operador: `sold_reference.min_sales_for_green` passa de 2 para 5 vendas avulsas em

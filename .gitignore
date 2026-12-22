@@ -37,6 +37,9 @@ data/ebay_reference*.json
 # build_sold_reference.py (o store vive em data/history/, já ignorado)
 data/sold_reference*.json
 
+# Alarme de lançamento novo (lib/new_sets.py): refeito a cada build_us_reference.py
+data/new_sets_*.json
+
 # Camada de análise (hold vs sell): séries/imports/log de previsões e caches
 # são DADO de mercado — fora do repo público (set_meta e events_*.yaml são
 # referência curada e CONTINUAM versionados)

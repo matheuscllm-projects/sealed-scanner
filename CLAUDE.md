@@ -90,6 +90,11 @@ Erros recorrentes (3 famílias — detalhe no manual):
    2+ SKUs), do rebaixamento GREEN→YELLOW por referência velha (regra 4) ou, em
    OLX/ML/Amazon, de título que não prova ser inglês
    (`scope.confirm_english_sources`, 2026-12-22: a caixa Copag saía GREEN).
+   Também de título que deixa dúvida (`title_doubt`): pré-venda, caixa amassada,
+   case, kit/lote, caixa com menos de 24 pacotes. Só rebaixa quem seria GREEN, e a
+   trava cede quando a palavra é do próprio produto (SKU de case/display).
+   "Pré-lançamento" (Build & Battle) não é pré-venda. Meia caixa, relacrado e
+   réplica nem casam (`fake_or_partial` → RED com motivo próprio).
    A classificação por margem é só GREEN/RED.
 6. **Exclusões documentadas do registry** (decisões do operador, não re-perguntar):
    - **Blister Duplo Heróis Excelsos [Tangela] e [Komala]** ficam FORA (decisão
@@ -423,6 +428,11 @@ Todas as premissas do scan (câmbio + fonte usada, filtros, critérios) ficam no
 - **A Liga pagina a categoria** (`&page=N`, ~54 produtos): `liga.max_category_pages`.
   Tudo que a coleta não leu vai para `config["_coverage"]` → `run_meta.json` →
   aviso "Coleta incompleta" no topo da entrega. Falha nova deve seguir esse caminho.
+- **Lançamento novo fora do registry** (`lib/new_sets.py`): `build_us_reference.py` compara
+  a lista de coleções do tcgcsv (último ano e futuras, com produto lacrado) com os
+  `tcgplayer_group_id` do registry → `data/new_sets_<jogo>.json` (não versionado) →
+  `run_meta.json` → topo da entrega. Só avisa. Para calar uma coleção deixada de fora de
+  propósito: `references.ignored_new_sets`.
 - **Nunca deduzir/inventar termo de set ou referência**: SKU novo só entra com
   product_id real no tcgcsv e preço dentro da sanity band do tipo de produto.
   Produto sem referência limpa fica FORA (regras invioláveis nº 6).

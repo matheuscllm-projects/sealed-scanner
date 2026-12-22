@@ -135,7 +135,8 @@ argumentos pega o `results/unified_*` **mais recente do jogo** e escreve
   análise de um produto específico** (aí cole o bloco `#N — nome` daquele
   produto). Entrega "vazia" (0 GREEN) ainda é a tabela (vazia) — nunca texto solto.
 - Se o topo trouxer **"Coleta incompleta"** ou o aviso de câmbio, cole junto: o que
-  faltou não quer dizer que não havia oferta.
+  faltou não quer dizer que não havia oferta. Vale também para **"Lançamento novo fora da
+  lista"**: ofereça cadastrar a coleção (não cadastre sem o operador pedir).
 - Entrega **agrupada por produto** (SKU canônico) com a escada de ofertas por
   unidade; colunas canônicas travadas em `tests/test_snapshot_links.py` e
   `tests/test_snapshot_grouping.py` — a fonte de verdade do layout é o próprio

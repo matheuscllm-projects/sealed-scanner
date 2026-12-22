@@ -103,6 +103,9 @@ references:
   classification_source: ebay_sold
   sold_file: data/sold_reference.json
   ebay_file: data/ebay_reference.json
+  # Alarme de lançamento novo (lib/new_sets.py): group_ids do tcgcsv que ficam fora de
+  # propósito e não devem mais ser avisados.
+  ignored_new_sets: []
 
 # Referência de VENDA REALIZADA (lib/sold_reference.py).
 sold_reference:
