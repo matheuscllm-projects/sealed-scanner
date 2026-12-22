@@ -3,7 +3,7 @@
 build_sold_reference.py — referência de VENDA REALIZADA (a que CLASSIFICA).
 
 Decisão do operador (2026-11-16): "preço no TCGplayer não é referência de venda,
-eBay vende muito barato". A margem bruta compara o preço da Liga com o que
+eBay vende muito barato". A margem compara o preço da Liga com o que
 compradores do eBay US EFETIVAMENTE pagaram pelo produto em INGLÊS. Este builder:
 
   1. (--collect, default ligado) abre a busca de VENDIDOS do eBay
@@ -363,6 +363,9 @@ def store_path_for(config: dict, root: Path) -> Path:
     return Path(rel) if Path(rel).is_absolute() else root / rel
 
 
+# Acima desta fração de páginas com erro a coleta conta como PARCIAL.
+MAX_ERROR_SHARE = 0.10
+
 EPOCH_ISO = "1970-01-01T00:00:00Z"
 
 
@@ -461,18 +464,22 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 64)
 
     captured_at = None
+    partial = ""        # coleta incompleta: agrega, mas não vale como "referência do dia"
     store_path = store_path_for(config, SCRIPT_DIR)
     if collect:
-        skus = load_skus(registry_path)
+        all_skus = load_skus(registry_path)
+        skus = all_skus
         if args.limit_skus:
-            skus = skus[: args.limit_skus]
+            skus = all_skus[: args.limit_skus]
+            partial = f"--limit-skus {args.limit_skus}: só parte do catálogo foi coletada"
+        stamp_before = read_last_collect(store_path)
         browser = None
         stats, failure = None, ""
         try:
             browser = SoldPageBrowser(headless=False)
             records, stats = collect_sold_pages(skus, browser, ipg=args.ipg, delay_s=args.delay,
                                                 login_wait_s=login_wait)
-            match_records_to_skus(records, skus)
+            match_records_to_skus(records, all_skus)   # catálogo inteiro: senão um set vizinho passa
             if records:
                 st = append_to_store(records, store_path, SOURCE_TYPE_PAGE, SOURCE_TYPE_PAGE)
                 print(f"  [sold-page] store: {st.summary()}")
@@ -485,6 +492,8 @@ def main(argv: list[str] | None = None) -> int:
                 failure = "nenhuma página de vendidos foi lida"
             elif stats["items"] == 0:
                 failure = "0 vendidos parseados em TODAS as páginas (layout do eBay mudou ou coleta quebrou)"
+            elif stats["errors"] > MAX_ERROR_SHARE * stats["skus"]:
+                partial = f"{stats['errors']}/{stats['skus']} páginas falharam"
         except Exception as exc:  # noqa: BLE001
             failure = f"coleta falhou ({type(exc).__name__}: {exc})"
         finally:
@@ -500,8 +509,15 @@ def main(argv: list[str] | None = None) -> int:
                   "(referência anterior mantida; GREEN será rebaixado quando vencer). "
                   "Rode de novo com o Chrome visível e logado no eBay.")
             return 2
-        captured_at = store_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write_last_collect(store_path, store_stamp)
+        if partial:
+            # As vendas novas entram, mas a data fica a da última coleta COMPLETA: senão
+            # os SKUs não coletados passariam por referência de hoje e dariam GREEN.
+            captured_at = stamp_before
+            print(f"  [sold-page] coleta PARCIAL ({partial}) — data da referência mantida em "
+                  f"{captured_at}; GREEN será rebaixado se ela estiver vencida.")
+        else:
+            captured_at = store_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            write_last_collect(store_path, store_stamp)
     else:
         captured_at = read_last_collect(store_path)
         print(f"  coleta da página de vendidos DESLIGADA (--no-collect) — só agregação; "

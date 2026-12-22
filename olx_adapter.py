@@ -43,8 +43,8 @@ CONTEXTO E AVISOS:
 - Anúncios são locais: vendedor pode exigir encontro presencial. Para
   arbitragem nacional, filtrar por sellers com envio (não implementado).
 - Maioria dos boxes na OLX vem em PT-BR (edição brasileira da COPAG). O
-  matcher filtra via exclude_terms ("portugues"/"portuguesa" + nomes de
-  sets em PT). Em geral só passa quem explicita "Inglês" no título.
+  matcher barra quem diz "português"; sem "inglês" no título a oferta nunca
+  passa de YELLOW (config scope.confirm_english_sources).
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ import urllib.parse
 import urllib.request
 
 from lib.env import load_dotenv_if_present
-from lib.errors import SourceBlockedError
+from lib.errors import SourceBlockedError, coverage_gaps
 from lib.firecrawl import FirecrawlFetcher  # transporte /scrape compartilhado (Issue #13)
 
 BASE = "https://www.olx.com.br/brasil?q="
@@ -283,7 +283,7 @@ TYPE_TO_QUERY = {
     "Premium Collection": ["premium collection pokemon ingles"],
     "Tin":                ["tin pokemon ingles"],
     "Booster Pack":       ["booster pack pokemon ingles", "booster avulso pokemon"],
-    "Blister Pack":       ["blister pokemon ingles"],
+    "Blister":            ["blister pokemon ingles"],
 }
 
 
@@ -296,6 +296,10 @@ def _derive_queries(registry: list[dict]) -> list[str]:
         qs = TYPE_TO_QUERY.get(sku.get("product_type", ""), [])
         for q in qs:
             queries.add(q)
+    sem_busca = {t for t in (x.get("product_type", "") for x in registry) if t not in TYPE_TO_QUERY}
+    if sem_busca:
+        print(f"  [aviso] OLX: sem busca própria p/ {', '.join(sorted(sem_busca))} "
+              "(só aparecem se outra busca os trouxer)")
     return sorted(queries)
 
 
@@ -313,6 +317,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
     fetcher = _make_fetcher(olx_cfg)
     all_listings: list[dict] = []
     seen_ids: set[str] = set()
+    empty = 0
     failed = 0  # queries que não entregaram HTML após retry (block ou transitório)
     try:
         for i, query in enumerate(queries):
@@ -331,6 +336,9 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 print(f"  [aviso] busca OLX falhou para '{query}': {exc}")
                 continue
             results = parse_search_results(html)
+            if not results:
+                empty += 1
+                print(f"  [aviso] OLX: 0 anúncios lidos para '{query}' (sem oferta ou layout mudou)")
             slug = query.split()[0]
             kept = 0
             for r in results[:limit_per_query]:
@@ -350,6 +358,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 time.sleep(delay + random.uniform(0, 0.75))
     finally:
         fetcher.close()
+        config.setdefault("_coverage", {})["olx"] = coverage_gaps(failed, empty, len(queries))
 
     # BLOQUEADA honesto só no fim: todas as queries falharam E nada coletado.
     # (Mesma trilha do fix da Amazon no PR #9 — não mascarar block como

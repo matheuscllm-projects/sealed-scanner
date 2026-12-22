@@ -38,6 +38,8 @@ def test_meg_skus_flagged_umbrella(registry):
         "meg-etb-pc-lucario", "meg-etb-pc-gardevoir",
         # Enhanced Booster Box do ME01 (gap 2026-07-03) — base da era Mega
         "meg-enhanced-box-en",
+        # Build & Battle do set-base (2026-12-22): perde p/ o B&B do sub-set
+        "mega-evolution-build-battle",
     }
 
 

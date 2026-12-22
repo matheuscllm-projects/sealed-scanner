@@ -2,7 +2,7 @@
 """analyze_sealed.py — camada de ANÁLISE TÉCNICA US (hold vs sell) — CLI.
 
 O que faz: lê o resultado do ÚLTIMO scan da Liga (unified_deals.csv — preço de
-compra BR, margem bruta e links vêm de lá) e, para cada produto selado com SKU
+compra BR, margem venda e links vêm de lá) e, para cada produto selado com SKU
 casado, responde: **vender imediatamente ao chegar nos EUA, segurar 30/60/90
 dias além do ciclo (~24d), evitar a compra, ou dados insuficientes?**
 
@@ -367,7 +367,7 @@ def build_analysis(config: dict, acfg: dict, game: str, scan_dir: Path,
             evidence.extend(s.evidence)
         if buy_price:
             evidence.append({"fact": f"compra BR: R$ {buy_price:.2f} "
-                                     f"(margem bruta do scan {g.get('margem') or 0:.1f}%)",
+                                     f"(margem venda do scan {g.get('margem') or 0:.1f}%)",
                              "source_type": ref_row.get("Fonte") or "liga",
                              "source_url": (ref_row.get("URL") or "").strip(),
                              "collected_at": meta.get("stamp") or stamp})

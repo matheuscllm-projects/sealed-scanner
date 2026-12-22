@@ -27,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from lib.errors import SourceBlockedError
+from lib.errors import SourceBlockedError, coverage_gaps
 from lib.firecrawl import FIRECRAWL_V1, extract_raw_html, post_scrape  # transporte /scrape compartilhado (Issue #13)
 
 BASE = "https://www.amazon.com.br/s?k="
@@ -312,6 +312,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
     finally:
         if browser is not None:
             browser.close()
+        config.setdefault("_coverage", {})["amazon"] = coverage_gaps(fails, 0, len(registry))
 
     if br_used:
         print(f"  [amazon] browser fallback: {br_recovered}/{br_used} SKUs "

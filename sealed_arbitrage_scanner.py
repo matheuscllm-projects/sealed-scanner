@@ -121,7 +121,13 @@ def results_root_for(game: str, script_dir: Path) -> Path:
 
 
 # Idiomas não-ingleses que invalidam o match (vendemos EN no TCGPlayer).
-NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines", "chinesa")
+# Siglas e idiomas que nenhum exclude_terms do registry cobre: barram o match.
+NON_EN_CODE_TOKENS = ("jp", "jap", "jpn", "kor", "thai", "tailandes", "tailandesa",
+                      "indonesio", "indonesia")
+NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines",
+                          "chinesa") + NON_EN_CODE_TOKENS
+# Prova de que o anúncio é da edição em inglês (scope.confirm_english_sources).
+_ENGLISH_RE = re.compile(r"\b(?:ingles|inglesa|english|ing|eng|en)\b")
 # Padrão de numeração de carta avulsa, ex.: "238/191".
 CARD_NUMBER_RE = re.compile(r"\b\d{1,3}\s*/\s*\d{1,3}\b")
 
@@ -194,7 +200,7 @@ def looks_like_single_card(title: str) -> bool:
 # (O "Fichário Binder" +440% do scan NÃO é acessório nem bug de dado: auditoria
 #  2026-06-09 via tcgcsv confirmou que 502004 = "151 Binder Collection" e o
 #  market US$241 é real (low US$236; produto out-of-print valorizado). Margens
-#  >200% caem no guard `margem_anomala` p/ verificação manual do anúncio.)
+#  com ROI >200% caem no guard `margem_anomala` p/ verificação manual do anúncio.)
 _ACCESSORY_TOKENS = (
     "acessorio", "acessorios",   # acessório vendido à parte (viés conservador)
     "porta carta", "porta cartas", "porta card", "porta deck",
@@ -398,6 +404,26 @@ class Sku:
     # específico. Resolve o over-match da era genericamente, sem enumerar
     # sub-sets em exclude_terms (que vira whack-a-mole a cada set novo).
     era_umbrella: bool = False
+    # Termos p/ título em INGLÊS: valem no eBay (build_ebay_reference e gate de
+    # vendidos) e como alternativa a `match` no lado BR. Cada lista presente SUBSTITUI a de `match`;
+    # `extra_exclude_terms` soma. Vazio = usa `match` nos dois lados.
+    ebay_match: dict = field(default_factory=dict)
+    ebay_query: str = ""      # busca no eBay; vazio = derivada do nome
+
+
+def ebay_side_terms(sku) -> dict[str, list[str]]:
+    """Termos que valem p/ um título do eBay: `ebay_match` por cima de `match`.
+
+    Sem isto, SKU cujo `match` só tem termos em português ("desafio estratégico",
+    "lupo") nunca casava nenhuma venda nem anúncio do eBay: ficava sem referência e
+    todas as ofertas dele viravam RED (149 anúncios no scan de 2026-11-16)."""
+    over = getattr(sku, "ebay_match", None) or {}
+    out = {}
+    for key in ("set_terms", "type_terms", "requires_terms", "exclude_terms"):
+        base = over[key] if key in over else getattr(sku, key, None)
+        out[key] = list(base or [])
+    out["exclude_terms"] += list(over.get("extra_exclude_terms") or [])
+    return out
 
 
 @dataclass
@@ -419,8 +445,8 @@ class ScanRow:
     usd_brl: float | None = None
     us_price_brl: float | None = None
     gross_profit_brl: float | None = None
-    total_margin_pct: float | None = None      # (US - BR) / BR  -> filtro principal
-    us_discount_pct: float | None = None        # (US - BR) / US  -> "mais barato que US"
+    total_margin_pct: float | None = None      # margem VENDA: (US - BR) / US -> filtro
+    roi_pct: float | None = None               # ROI aquisição: (US - BR) / BR -> informativo
     deal_confidence: str = ""         # GREEN / YELLOW / RED
     bucket: str = ""                  # real_opportunities / review_required / rejected
     main_risk: str = ""
@@ -432,7 +458,7 @@ class ScanRow:
     # realizada). NUNCA entra em deal_confidence/bucket/margem oficial.
     ebay_price_usd: float | None = None
     ebay_price_brl: float | None = None
-    ebay_margin_pct: float | None = None   # (eBay_BRL - BR) / BR — bruta, informativa
+    ebay_margin_pct: float | None = None   # (eBay_BRL - BR) / eBay_BRL — bruta, informativa
     ebay_url: str = ""
     ebay_status: str = ""             # ok / sem_referencia_ebay / status do builder
     # ── Referência de VENDA REALIZADA (classification_source: ebay_sold) ─────
@@ -511,11 +537,21 @@ def build_registry(registry_data: dict) -> list[Sku]:
             requires_terms=match.get("requires_terms", []),
             bulk_qty=int(entry.get("bulk_qty", 1)),
             era_umbrella=bool(entry.get("era_umbrella", False)),
+            ebay_match=entry.get("ebay_match") or {},
+            ebay_query=entry.get("ebay_query") or "",
         ))
     if not skus:
         print("ERRO: sku_registry.yaml não tem nenhum SKU.")
         sys.exit(2)
     return skus
+
+
+def title_has_terms(norm: str, set_terms, type_terms, requires_terms, exclude_terms) -> bool:
+    """set (qualquer) + tipo (qualquer) + requires (todos) - exclude (nenhum)."""
+    return (any(contains_term(norm, t) for t in set_terms)
+            and any(contains_term(norm, t) for t in type_terms)
+            and all(contains_term(norm, t) for t in requires_terms or [])
+            and not any(contains_term(norm, t) for t in exclude_terms))
 
 
 def match_listing(title: str, registry: list[Sku], sealed_only: bool = False) -> list[Sku]:
@@ -538,17 +574,15 @@ def match_listing(title: str, registry: list[Sku], sealed_only: bool = False) ->
     if sealed_only and not looks_sealed(title):
         return []
     norm = normalize(title)
+    if any(tok in NON_EN_CODE_TOKENS for tok in norm.split()):
+        return []
     candidates: list[Sku] = []
     for sku in registry:
-        if not any(contains_term(norm, t) for t in sku.set_terms):
-            continue
-        if not any(contains_term(norm, t) for t in sku.type_terms):
-            continue
-        if sku.requires_terms and not all(contains_term(norm, t) for t in sku.requires_terms):
-            continue
-        if any(contains_term(norm, t) for t in sku.exclude_terms):
-            continue
-        candidates.append(sku)
+        if title_has_terms(norm, sku.set_terms, sku.type_terms,
+                           sku.requires_terms, sku.exclude_terms):
+            candidates.append(sku)
+        elif sku.ebay_match and title_has_terms(norm, **ebay_side_terms(sku)):
+            candidates.append(sku)      # anúncio BR com o nome em inglês
 
     # Regra do guarda-chuva de era: se um SKU umbrella (set = nome de era, ex.:
     # "Mega Evolution") casou junto com um SKU de sub-set mais específico
@@ -564,12 +598,12 @@ def match_listing(title: str, registry: list[Sku], sealed_only: bool = False) ->
 
 
 # --------------------------------------------------------------------------
-# Cálculo de margem (convenção ROI: lucro sobre o capital investido)
+# Cálculo de margem (sobre a VENDA — regra da frota, scanners-commons 2026-11-24)
 # --------------------------------------------------------------------------
 def _parse_price(raw) -> float:
     """Preço malformado de UM anúncio não derruba o run: vira 0.0 e é barrado como
     RED. Selado roda SEM piso (filters.min_brazil_price_brl: 0), então quem pega o
-    0.0 é o zero-guard de compute_margin (`/ price_brl if price_brl else 0.0`) ->
+    0.0 é o zero-guard de gross_margin (compra <= 0 -> 0.0) ->
     margem 0% < 30% -> RED `margem_total_abaixo_do_minimo` (nunca GREEN). Mesma
     degradação graciosa do qty e do SourceBlockedError."""
     try:
@@ -578,42 +612,52 @@ def _parse_price(raw) -> float:
         return 0.0
 
 
+def gross_margin(price_brl: float, ref_brl: float) -> float:
+    """Margem VENDA = (referência - compra) / referência, em fração. É a que decide o
+    corte. Compra ou referência <= 0 = sem margem (0.0), nunca 100%. As 9 casas tiram só
+    o ruído de conta do computador (compra 70 / venda 100 = 0,30 exato)."""
+    return round((ref_brl - price_brl) / ref_brl, 9) if price_brl > 0 and ref_brl > 0 else 0.0
+
+
 def compute_margin(price_brl: float, us_usd: float, config: dict) -> dict:
-    """Só margem BRUTA = (preço_US − preço_BR) / preço_BR. Custos operacionais
-    (taxas, frete, 3PL, lote) ficam FORA do scanner — o operador calcula por
-    fora. O scanner NÃO computa nem exibe margem líquida."""
-    fx = config["currency"]["usd_brl"]
+    """Só margem BRUTA. Custos operacionais (taxas, frete, 3PL, lote) ficam FORA do
+    scanner — o operador calcula por fora. O scanner NÃO computa margem líquida.
 
-    us_brl = us_usd * fx
+    `total_margin_pct` = margem sobre a venda (classifica). `roi_pct` = lucro sobre a
+    compra, só informativo: nunca filtra, classifica nem ordena."""
+    us_brl = us_usd * config["currency"]["usd_brl"]
     gross_profit = us_brl - price_brl
-    # Margem total do negócio: lucro sobre o capital de compra (convenção ROI).
-    total_margin = gross_profit / price_brl if price_brl else 0.0
-    # Quanto o BR está mais barato que a referência US (denominador = preço US).
-    us_discount = gross_profit / us_brl if us_brl else 0.0
-
+    valid = price_brl > 0 and us_brl > 0
     return {
         "us_price_brl": round(us_brl, 2),
         "gross_profit_brl": round(gross_profit, 2),
-        "total_margin_pct": round(total_margin, 4),
-        "us_discount_pct": round(us_discount, 4),
+        "total_margin_pct": round(gross_margin(price_brl, us_brl), 4),
+        "roi_pct": round(gross_profit / price_brl, 4) if valid else 0.0,
     }
 
 
 def compute_ebay_margin(price_brl: float, ebay_usd: float, fx: float) -> tuple[float, float]:
-    """Margem BRUTA vs o menor anúncio ativo do eBay US — INFORMATIVA.
-
-    Função SEPARADA de compute_margin de propósito: o contrato de compute_margin
-    (exatamente 4 chaves, travado em test_gross_only) não muda. Mesma convenção
-    ROI (lucro sobre o capital de compra), mesmo zero-guard, nenhuma taxa
-    embutida. Retorna (ebay_price_brl, ebay_margin_frac)."""
-    ebay_brl = ebay_usd * fx
-    margin = (ebay_brl - price_brl) / price_brl if price_brl else 0.0
-    return round(ebay_brl, 2), round(margin, 4)
+    """(preço em R$, margem VENDA) contra uma referência INFORMATIVA (anúncio ativo
+    do eBay ou TCGplayer). Mesma base e mesmo zero-guard de compute_margin."""
+    ref_brl = ebay_usd * fx
+    return round(ref_brl, 2), round(gross_margin(price_brl, ref_brl), 4)
 
 
 # --------------------------------------------------------------------------
 # Classificação
 # --------------------------------------------------------------------------
+def needs_english_proof(row: ScanRow, config: dict) -> bool:
+    """Fonte onde a edição brasileira domina e o título não prova o inglês.
+
+    Os nomes de set em português estão no registry (a Liga traduz o título e já filtra
+    por idioma), então "Booster Box Fagulhas Impetuosas" na OLX casava o SKU inglês e
+    saía GREEN com a referência de um produto mais caro."""
+    sources = {str(s).lower() for s in
+               (config.get("scope") or {}).get("confirm_english_sources") or []}
+    return ((row.source or "").lower() in sources
+            and not _ENGLISH_RE.search(normalize(row.title_br)))
+
+
 def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict) -> ScanRow:
     criteria = config["deal_criteria"]
     min_total = criteria["min_total_margin_pct"]
@@ -731,29 +775,40 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
     row.us_price_brl = fin["us_price_brl"]
     row.gross_profit_brl = fin["gross_profit_brl"]
     row.total_margin_pct = fin["total_margin_pct"]
-    row.us_discount_pct = fin["us_discount_pct"]
+    row.roi_pct = fin["roi_pct"]
 
-    total_m = fin["total_margin_pct"]
+    # O corte compara o valor cheio: arredondado a 4 casas, 29,996% passaria por 30%.
+    total_m = gross_margin(row.price_brl, us_usd * row.usd_brl)
 
     # Classificação por MARGEM BRUTA apenas. GREEN se a margem bruta atinge o
     # piso; senão RED. YELLOW é EXCLUSIVAMENTE match ambíguo (REVIEW, tratado
     # acima) — nunca por faixa de margem. Custos operacionais (frete, taxas,
     # lote) ficam FORA do scanner; o operador calcula por fora. Sem margem líquida.
     review_above = criteria.get("review_above_margin_pct")
+    if review_above is not None and review_above >= 1:
+        # Config antigo, na base compra (2.0 = ROI 200%): sobre a venda a margem nunca chega
+        # a 1 e o teto ficaria desligado em silêncio. Mesmo ponto na base nova: X/(1+X).
+        review_above = review_above / (1 + review_above)
     if total_m >= min_total and review_above is not None and total_m >= review_above:
         # Margem implausível p/ selado: forte sinal de produto/variante trocada
         # (acessório barato casando SKU caro — ex.: fichário avulso ~R$230 vs o
-        # "151 Binder Collection" selado de US$240 -> 432%). NÃO vira GREEN; e
+        # "151 Binder Collection" selado de US$240 -> ROI 432%). NÃO vira GREEN; e
         # NÃO vira YELLOW (YELLOW é só match ambíguo, invariante). RED honesto
         # com motivo auditável, p/ o operador abrir e conferir o anúncio.
         row.deal_confidence = "RED"
         row.bucket = "rejected"
         row.reject_reason = "margem_anomala"
         row.main_risk = (
-            f"Margem {total_m:.0%} alta demais p/ selado — provável produto/variante "
+            f"Margem venda {total_m:.0%} (ROI {row.roi_pct:.0%}) alta demais p/ selado — provável produto/variante "
             "trocada (ex.: acessório/fichário avulso casando SKU caro). Verifique antes de comprar."
         )
         row.recommended_action = "Abrir o anúncio e confirmar que é o produto selado correto"
+    elif total_m >= min_total and needs_english_proof(row, config):
+        row.deal_confidence = "YELLOW"
+        row.bucket = "review_required"
+        row.main_risk = ("Título não diz que é em inglês: pode ser a edição em português "
+                         "(Copag), que vale bem menos que a referência")
+        row.recommended_action = "Confirmar o idioma no anúncio"
     elif total_m >= min_total:
         row.deal_confidence = "GREEN"
         row.bucket = "real_opportunities"
@@ -763,7 +818,8 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.deal_confidence = "RED"
         row.bucket = "rejected"
         row.reject_reason = "margem_total_abaixo_do_minimo"
-        row.main_risk = f"Margem total {total_m:.1%} abaixo do mínimo de {min_total:.0%}"
+        casas = 1 if round(total_m, 3) < min_total else 3   # 29,995% não aparece como "30,0%"
+        row.main_risk = f"Margem venda {total_m:.{casas}%} abaixo do mínimo de {min_total:.0%}"
         row.recommended_action = "Ignorar"
     return row
 
@@ -787,8 +843,8 @@ CSV_COLUMNS = [
     ("usd_brl", "Câmbio USD/BRL"),
     ("us_price_brl", "Preço US (R$)"),
     ("gross_profit_brl", "Lucro bruto (R$)"),
-    ("total_margin_pct", "Margem total %"),
-    ("us_discount_pct", "Mais barato que US %"),
+    ("total_margin_pct", "Margem venda %"),
+    ("roi_pct", "ROI aquisição %"),
     # Lado de VENDA (eBay US) — colunas INFORMATIVAS (pedida, não venda
     # realizada); nunca mudam a classificação, que segue 100% TCGplayer.
     ("ebay_price_usd", "eBay menor anúncio (US$)"),
@@ -829,7 +885,7 @@ def cell_value(row: ScanRow, key: str):
     val = getattr(row, key)
     if val is None:
         return ""
-    if key in ("total_margin_pct", "us_discount_pct", "ebay_margin_pct", "tcg_margin_pct"):
+    if key in ("total_margin_pct", "roi_pct", "ebay_margin_pct", "tcg_margin_pct"):
         return f"{val * 100:.2f}"
     return val
 
@@ -1018,6 +1074,7 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
             "usd": float(e["usd"]), "url": e.get("url") or "", "status": "ok",
             "ref_kind": REF_KIND_SOLD, "sold_n": int(e.get("n") or 0),
             "last_sold": e.get("last_sold") or "", "thin": bool(e.get("thin")),
+            "n_unit": e.get("n_unit"),
         }
     if c.get("fallback_to_active_bin", True):
         for sid, b in (bin_data.get("entries") or {}).items():
@@ -1140,7 +1197,7 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
         stats["checked"] += 1
         if row.us_price_usd <= max_ratio * float(tcg_usd):
             continue
-        margin_vs_tcg = compute_margin(row.price_brl, float(tcg_usd), config)["total_margin_pct"]
+        margin_vs_tcg = gross_margin(row.price_brl, float(tcg_usd) * config["currency"]["usd_brl"])
         if margin_vs_tcg >= min_total:
             stats["kept_with_note"] += 1
             row.main_risk = (
@@ -1225,7 +1282,7 @@ def apply_ebay_reference(rows: list, ebay_data: dict | None, config: dict) -> di
 
     Regra dura: NUNCA muda deal_confidence/bucket/main_risk/reject_reason —
     a classificação segue 100% TCGplayer. Só preenche os campos ebay_* (pedida,
-    não venda realizada; margem bruta informativa vs o capital de compra).
+    não venda realizada; margem venda informativa).
     Muta `rows` in-place; retorna contadores p/ o banner (auditável)."""
     if not ebay_data:
         return {"loaded": False}
@@ -1281,7 +1338,7 @@ def load_and_apply_ebay(rows: list, config: dict, script_dir: Path) -> tuple[dic
     return ebay_data, stats
 
 
-RISK_AMOSTRA_FINA = ("Referência de venda com amostra fina ({n} venda(s) < {min_n}) — a mediana pode não "
+RISK_AMOSTRA_FINA = ("Referência de venda com amostra fina ({n} venda(s) avulsa(s) < {min_n}) — a mediana pode não "
                      "representar o mercado; conferir as vendas no eBay antes de comprar")
 ACTION_AMOSTRA_FINA = "Conferir as vendas realizadas no eBay (link) antes de comprar"
 RISK_REF_PEDIDA = ("Sem venda realizada no eBay US: referência é o menor anúncio ATIVO (US$ {usd:.2f}) — "
@@ -1313,10 +1370,12 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
             row.main_risk = RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0))
             row.recommended_action = ACTION_REF_PEDIDA
             stats["bin_fallback"] += 1
-        elif kind == REF_KIND_SOLD and int(e.get("sold_n") or 0) < min_n:
+        elif kind == REF_KIND_SOLD and (e.get("thin") or int(e.get("sold_n") or 0) < min_n):
             row.deal_confidence = "YELLOW"
             row.bucket = "review_required"
-            row.main_risk = RISK_AMOSTRA_FINA.format(n=int(e.get("sold_n") or 0), min_n=min_n)
+            row.main_risk = RISK_AMOSTRA_FINA.format(
+                n=int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0),
+                min_n=min_n)
             row.recommended_action = ACTION_AMOSTRA_FINA
             stats["amostra_fina"] += 1
     return stats
@@ -1490,8 +1549,8 @@ def run(args: argparse.Namespace) -> int:
     print("-" * 64)
     for row in buckets["real_opportunities"]:
         print(f"  GREEN  {row.listing_id}  {row.sku_name}")
-        print(f"         compra R$ {row.price_brl:.2f} | margem total "
-              f"{row.total_margin_pct:.1%} | {row.us_discount_pct:.1%} mais barato que US")
+        print(f"         compra R$ {row.price_brl:.2f} | margem venda "
+              f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     for row in buckets["review_required"]:
         print(f"  YELLOW {row.listing_id}  {row.title_br}  [{row.match_confidence}]")
     # Near-misses: HIGH-match rejected, sorted by margin desc. Mostra sempre
@@ -1503,8 +1562,8 @@ def run(args: argparse.Namespace) -> int:
             for row in with_margin[:5]:
                 tag = "RED " if row.total_margin_pct < 0 else "RED+"
                 print(f"  {tag}  {row.listing_id}  {row.sku_name}")
-                print(f"         compra R$ {row.price_brl:.2f} | margem total "
-                      f"{row.total_margin_pct:.1%} | {row.us_discount_pct:.1%} mais barato que US")
+                print(f"         compra R$ {row.price_brl:.2f} | margem venda "
+                      f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     print("-" * 64)
     print(f"  Resultados em: {out_dir}")
     if xlsx_ok:

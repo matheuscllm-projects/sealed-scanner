@@ -2,7 +2,7 @@
 #
 # Brasil (Liga One Piece) -> EUA (TCGPlayer cat 68 / venda eBay US via Probstein).
 # Produtos selados de One Piece Card Game (EN). Mesmo pipeline, mesmos
-# invariantes do perfil Pokémon (margem BRUTA fração 0.30, SEM piso, teto 200%,
+# invariantes do perfil Pokémon (margem BRUTA fração 0.30, SEM piso, teto ROI 200%,
 # ref. 14d, YELLOW só por ambiguidade). Use com:
 #   python run_all_sources.py --game onepiece            (fontes default: liga)
 #   python build_us_reference.py --game onepiece         (referência US)
@@ -25,8 +25,9 @@ filters:
 
 deal_criteria:
   # Idênticos ao perfil Pokémon (regras invioláveis nº 1–5 do CLAUDE.md).
-  min_total_margin_pct: 0.30     # fração; >= 30% -> GREEN
-  review_above_margin_pct: 2.0   # > 200% -> RED margem_anomala
+  # Margem sobre a VENDA = (US − BR) / US, desde 2026-12-22 (ver config.yaml).
+  min_total_margin_pct: 0.30      # fração; >= 30% -> GREEN
+  review_above_margin_pct: 0.6666666666666666 # >= 66,7% da venda (= ROI de 200%) -> RED margem_anomala
   # Operador 2026-08-15: só referência DO DIA (mesma regra do perfil Pokémon) —
   # rebuildar build_us_reference.py --game onepiece antes de todo scan.
   max_reference_age_days: 1
@@ -98,7 +99,9 @@ liga:
     28: "Caixas Colecionáveis"
     38: "Kits Colecionáveis"
   keep_languages: ["EN"]
-  max_products_per_category: 30
+  # 30 escondia produtos (mesmo caso do Pokémon em 2026-09-02); o modo local é grátis.
+  max_products_per_category: 200
+  max_category_pages: 10
   delay_seconds: 1.0
   # Traduções PT->EN DESTE jogo (a Bandai não localiza nome de set — set_translate
   # fica vazio; tipos abaixo = vocabulário CONFIRMADO no site OP em 2026-08-03:
@@ -151,6 +154,9 @@ scope:
     # 1ª classe no registry, pedido BUSCAR do operador.)
     - Starter Deck
     - Starter Deck Display
+  # Fontes em que a edição brasileira domina: sem "inglês/english/EN" no título, a oferta
+  # que seria GREEN sai YELLOW para conferir o idioma (2026-12-22).
+  confirm_english_sources: [olx, mercadolivre, amazon]
   sealed_only_sources:
     - enjoei
 

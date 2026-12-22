@@ -1,6 +1,6 @@
 ---
 name: sealed-scan
-description: Use when the operator wants to run the sealed products arbitrage scanner ("roda o selados", "scan sealed", "roda o sealed scanner", "deals de selados", "roda o Liga selados", "selados da Liga", "panorama de selados"). O scanner tem 4 fontes BR (Liga, OLX, MercadoLivre, Amazon); ao pedir o scan, PERGUNTE qual fonte rodar (AskUserQuestion — Liga $0 é o default recomendado; Amazon é opt-in pago), rode via run_liga_local.py (só Liga) ou run_all_sources.py (multi-fonte), e entregue SEMPRE via scripts/snapshot.py — tabela markdown modelo MYP adaptado a selados, agrupada por produto, com Ref. Nacional (R$), Ref. TCG (US$→R$), Margem bruta % por linha e os dois links [oferta](BR) · [TCG](TCGplayer) em toda linha, colada VERBATIM no chat. Nunca montar tabela à mão.
+description: Use when the operator wants to run the sealed products arbitrage scanner ("roda o selados", "scan sealed", "roda o sealed scanner", "deals de selados", "roda o Liga selados", "selados da Liga", "panorama de selados"). O scanner tem 4 fontes BR (Liga, OLX, MercadoLivre, Amazon); ao pedir o scan, PERGUNTE qual fonte rodar (AskUserQuestion — Liga $0 é o default recomendado; Amazon é opt-in pago), rode via run_liga_local.py (só Liga) ou run_all_sources.py (multi-fonte), e entregue SEMPRE via scripts/snapshot.py — tabela markdown modelo MYP adaptado a selados, agrupada por produto, com Ref. Nacional (R$), Ref. TCG (US$→R$), Margem venda % e ROI aquisição % por linha e os dois links [oferta](BR) · [TCG](TCGplayer) em toda linha, colada VERBATIM no chat. Nunca montar tabela à mão.
 ---
 
 REGRA VIGENTE DO OPERADOR: ler DELIVERY_CHAT.md na raiz do repositório. Entrega somente no chat, preço de referência clicável, coleta nova sob demanda; não executar scans no GitHub Actions nem publicar resultados. Esta regra substitui instruções antigas conflitantes abaixo.
@@ -14,7 +14,7 @@ REGRA VIGENTE DO OPERADOR: ler DELIVERY_CHAT.md na raiz do repositório. Entrega
 Um caminho só para "rodar o scanner de **produtos selados** (booster box, ETB,
 fat pack, lata, blister, kit, pré-lançamento…) e me entregar no padrão": pergunte
 a fonte, rode o pipeline, e entregue **sempre** via `scripts/snapshot.py`
-(tabela markdown em R$, `Margem bruta %` por linha, dois links
+(tabela markdown em R$, `Margem venda %` por linha, dois links
 `[oferta] · [TCG]`). **Nunca** remonte a tabela à mão. **Não** rode fonte solta
 em diretório fora do repo (padrão heterogêneo antigo) — a saída canônica é
 `results/unified_*/` dentro do repo.
@@ -27,11 +27,13 @@ do contrato de entrega é o `CLAUDE.md` desse repo + o manual da frota
 > ⚠️ **Invariantes de SELADO (não negociar):**
 > - **SEM PISO de preço** — o piso R$50 da frota vale só para singles. Selado:
 >   `config.yaml → filters.min_brazil_price_brl: 0` (operador, 2026-06-27).
->   Único critério de GREEN é **margem bruta ≥ 30%**. NÃO reintroduza piso.
+>   Único critério de GREEN é **margem venda ≥ 30%**. NÃO reintroduza piso.
 > - **Threshold é FRAÇÃO** (`0.30` em `deal_criteria.min_total_margin_pct`) —
 >   convenção Selados/CardTrader/COMC; MYP/Liga-singles/eBay usam inteiro.
-> - **Margem BRUTA pura**: `(Ref. TCG − preço BR) / preço BR`, sem frete/taxa/IOF.
-> - Margem > 200% → RED `margem_anomala` (referência ou match provavelmente errado).
+> - **Margem BRUTA pura**: sobre a VENDA: `(ref. de venda − preço BR) / ref. de venda`, sem
+>   frete/taxa/IOF. O ROI (sobre a compra) sai ao lado, só informativo. Pokémon
+>   classifica pela venda realizada no eBay; o TCGplayer é informativo.
+> - ROI ≥ 200% (margem venda ≥ 2/3) → RED `margem_anomala` (referência ou match provavelmente errado).
 > - **Nunca inventar preço; nunca recomendar compra** — capital é do operador.
 
 ## Passo 0 — SEMPRE pergunte a fonte primeiro
@@ -132,6 +134,8 @@ argumentos pega o `results/unified_*` **mais recente do jogo** e escreve
   esses blocos ficam no `.md` e só entram no chat quando o operador **pedir
   análise de um produto específico** (aí cole o bloco `#N — nome` daquele
   produto). Entrega "vazia" (0 GREEN) ainda é a tabela (vazia) — nunca texto solto.
+- Se o topo trouxer **"Coleta incompleta"** ou o aviso de câmbio, cole junto: o que
+  faltou não quer dizer que não havia oferta.
 - Entrega **agrupada por produto** (SKU canônico) com a escada de ofertas por
   unidade; colunas canônicas travadas em `tests/test_snapshot_links.py` e
   `tests/test_snapshot_grouping.py` — a fonte de verdade do layout é o próprio
@@ -152,7 +156,7 @@ argumentos pega o `results/unified_*` **mais recente do jogo** e escreve
 | Rodar fonte solta em diretório fora do repo | Padrão heterogêneo antigo. Saída canônica = `results/unified_*` dentro do repo |
 | Montar a tabela à mão a partir do CSV/XLSX | Rode `scripts/snapshot.py` e cole VERBATIM |
 | Dropar o link `[TCG]` pra caber na largura | Os 2 links são obrigatórios em toda linha, todo bucket |
-| Reintroduzir o piso R$50 | Selado **não tem piso**; só margem bruta ≥30%. Piso é das singles |
+| Reintroduzir o piso R$50 | Selado **não tem piso**; só margem venda ≥30%. Piso é das singles |
 | Threshold como inteiro (`30`) | Selados usa **fração** (`0.30`) em `deal_criteria.min_total_margin_pct` |
 | Referência US velha (>14 dias) | Rode `build_us_reference.py` antes, senão GREEN vira YELLOW |
 | Coletar Liga da nuvem/IP datacenter | CF barra; entregue o último `results/unified_*` com a data do scan |

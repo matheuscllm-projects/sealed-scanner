@@ -52,7 +52,7 @@ def _config_tcg():
 def _green_row(price_brl=208.0, ebay_usd=78.5):
     """Linha GREEN como sai do classify() no modo eBay: us_price_usd = pedida eBay."""
     ebay_brl = ebay_usd * 5.0
-    margin = (ebay_brl - price_brl) / price_brl
+    margin = (ebay_brl - price_brl) / ebay_brl
     return S.ScanRow(
         listing_id="r1", title_br="(ING) Caixa Colecionável - Illustration Box Vol.7",
         source="liga", seller="v", url="u", price_brl=price_brl,
@@ -67,9 +67,9 @@ def _green_row(price_brl=208.0, ebay_usd=78.5):
 
 # ── caso IB-07: pedida descolada e margem vs TCG reprovada -> RED ────────────
 def test_descolada_e_margem_tcg_reprovada_vira_red():
-    row = _green_row(price_brl=208.0, ebay_usd=78.5)   # eBay R$392,50 = 88,7%
+    row = _green_row(price_brl=208.0, ebay_usd=78.5)   # eBay R$392,50 = 47,0%
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 38.01}, _config_ebay())
-    # 78.5/38.01 = 2.07 > 1.5; vs TCG: R$190,05 vs R$208 = -8,6% < 30%
+    # 78.5/38.01 = 2.07 > 1.5; vs TCG: R$190,05 vs R$208 = -9,4% < 30%
     assert row.deal_confidence == "RED"
     assert row.bucket == "rejected"
     assert row.reject_reason == "ref_venda_descolada_tcg"
@@ -80,7 +80,7 @@ def test_descolada_e_margem_tcg_reprovada_vira_red():
 
 def test_descolada_mas_margem_tcg_aprovada_segue_green_com_nota():
     # eBay 2x o TCG, mas mesmo pelo TCG a margem passa: TCG US$100 -> R$500 vs
-    # R$300 = 66,7% >= 30%. Deal sobrevive à referência conservadora.
+    # R$300 = 40% >= 30%. Deal sobrevive à referência conservadora.
     row = _green_row(price_brl=300.0, ebay_usd=200.0)
     main_risk_antes = row.main_risk
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 100.0}, _config_ebay())
@@ -197,9 +197,9 @@ def test_fronteira_pedida_exatamente_no_ratio_nao_toca():
 
 
 def test_fronteira_margem_tcg_exatamente_no_minimo_segue_green():
-    # margem vs TCG == min_total (0.30 exato: R$100 -> TCG US$26×5 = R$130):
+    # margem vs TCG == min_total (0.30 exato: compra R$91 -> TCG US$26×5 = R$130):
     # branch usa >= — GREEN sobrevive com nota, nunca RED.
-    row = _green_row(price_brl=100.0, ebay_usd=60.0)   # 60 > 1.5×26 = 39
+    row = _green_row(price_brl=91.0, ebay_usd=60.0)    # 60 > 1.5×26 = 39
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 26.0}, _config_ebay())
     assert row.deal_confidence == "GREEN"
     assert "descolada" in row.main_risk.lower()
@@ -274,7 +274,7 @@ def test_guard_ebay_sold_rebaixa_venda_descolada_do_tcg_para_red():
 
 
 def test_guard_ebay_sold_mantem_green_com_nota_se_margem_vs_tcg_passa():
-    row = _green_row(price_brl=100.0, ebay_usd=78.5)           # margem vs TCG 38.01*5 = 190 -> 90%
+    row = _green_row(price_brl=100.0, ebay_usd=78.5)           # margem vs TCG 38.01*5 = 190 -> 47%
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 38.01}, _config_sold())
     assert stats["kept_with_note"] == 1 and row.deal_confidence == "GREEN"
 

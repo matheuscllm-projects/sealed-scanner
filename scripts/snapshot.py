@@ -15,7 +15,8 @@ anúncios. Cada produto traz, no estilo da tabela do MYP:
   - Produto canônico (nome) + Tipo,
   - **Ref. Nacional (R$)** = menor preço BR disponível agora (melhor entrada),
   - **Ref. TCG (R$)** = preço de referência TCGplayer Market (US$→R$),
-  - Margem bruta % + Δ R$/unid (calculados na Ref. Nacional vs Ref. TCG),
+  - Margem venda % (decide o corte) e ROI aquisição % (informativo) + Δ R$/unid,
+    calculados na Ref. Nacional vs a referência de venda,
   - **Qtd total disp.** (soma do estoque de todas as ofertas) + **Nº ofertas**,
   - coluna `Links` combinada `[oferta](url_BR) · [TCG](url_tcg)`.
 E, logo abaixo de cada produto acionável, o **detalhamento das quantidades e
@@ -108,6 +109,30 @@ def load_run_meta(scan_dir: Path | None) -> dict:
         return {}
 
 
+DISCARD_LABELS = {
+    "sem_match_no_registry": "fora do catálogo",
+    "idioma_nao_ingles": "outro idioma",
+    "produto_aberto_usado": "aberto/usado",
+    "nao_e_selado": "carta avulsa ou acessório",
+    "lacre_nao_confirmado": "sem prova de lacre",
+}
+
+
+def coverage_gaps(meta: dict) -> list[str]:
+    """Fontes que falharam, vieram vazias ou incompletas neste run (run_meta.json)."""
+    out: list[str] = []
+    for src_info in meta.get("source_status") or []:
+        name, status = src_info.get("source", "?"), src_info.get("status")
+        if status == "blocked":
+            out.append(f"{name}: bloqueada pelo site")
+        elif status == "failed":
+            out.append(f"{name}: falhou")
+        elif not src_info.get("n_listings"):
+            out.append(f"{name}: nenhum anúncio")
+        out.extend(f"{name}: {g}" for g in src_info.get("gaps") or [])
+    return [_cell(x) for x in out]
+
+
 def _age_days(iso: str) -> int | None:
     try:
         dt = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -126,8 +151,55 @@ def _bucket_from_confidence(conf: str) -> str:
     }.get((conf or "").strip().upper(), "rejected")
 
 
-def collect_rows_unified(scan_dir: Path) -> list[dict]:
-    """Lê o unified_deals.csv (saída canônica de run_all_sources.py)."""
+def margem_venda(compra, ref) -> float | None:
+    """Margem VENDA em % = (referência - compra) / referência. None sem os dois preços."""
+    if not compra or not ref or compra <= 0 or ref <= 0:
+        return None
+    return (ref - compra) / ref * 100.0
+
+
+def roi_aquisicao(compra, ref) -> float | None:
+    """ROI em % = (referência - compra) / compra. Informativo: nunca filtra nem ordena."""
+    if not compra or not ref or compra <= 0 or ref <= 0:
+        return None
+    return (ref - compra) / compra * 100.0
+
+
+def _row_margin(r: dict) -> float | None:
+    """Margem venda da linha. CSV anterior a 2026-12-22 traz "Margem total %" na base
+    COMPRA: convertida por X/(1+X), nunca misturada com a base nova."""
+    v = _to_float(r.get("Margem venda %"))
+    if v is not None:
+        return v
+    antiga = _to_float(r.get("Margem total %"))
+    return None if antiga is None or antiga <= -100 else antiga / (1.0 + antiga / 100.0)
+
+
+def _is_unpriced_product(r: dict) -> bool:
+    """Produto reconhecido mas sem margem: match ambíguo ou SKU sem referência.
+    Aparece na entrega com "-" (antes sumia em silêncio)."""
+    return (r["_bucket"] == "review_required"
+            or (r.get("Motivo de rejeição") or "").strip() == "sem_referencia_us")
+
+
+def count_discarded(scan_dir: Path) -> dict[str, int]:
+    """Anúncios fora da entrega, por motivo (sem match, outro idioma, usado...)."""
+    p = scan_dir / "unified_deals.csv"
+    out: dict[str, int] = {}
+    if not p.exists():
+        return out
+    with p.open(encoding="utf-8", newline="") as fh:
+        for r in csv.DictReader(fh):
+            r["_bucket"] = _bucket_from_confidence(r.get("Confiança do deal"))
+            if _row_margin(r) is None and not _is_unpriced_product(r):
+                motivo = (r.get("Motivo de rejeição") or "").strip() or "sem_margem"
+                out[motivo] = out.get(motivo, 0) + 1
+    return out
+
+
+def collect_rows_unified(scan_dir: Path, include_unpriced: bool = False) -> list[dict]:
+    """Lê o unified_deals.csv (saída canônica de run_all_sources.py). Com
+    `include_unpriced` entram também os produtos sem margem calculável."""
     p = scan_dir / "unified_deals.csv"
     if not p.exists():
         return []
@@ -135,14 +207,11 @@ def collect_rows_unified(scan_dir: Path) -> list[dict]:
     with p.open(encoding="utf-8", newline="") as fh:
         for r in csv.DictReader(fh):
             r["_bucket"] = _bucket_from_confidence(r.get("Confiança do deal"))
-            try:
-                r["_total"] = float(r["Margem total %"]) if r.get("Margem total %") else None
-            except ValueError:
-                r["_total"] = None
-            if r["_total"] is None:
+            r["_total"] = _row_margin(r)
+            if r["_total"] is None and not (include_unpriced and _is_unpriced_product(r)):
                 continue
             rows.append(r)
-    rows.sort(key=lambda r: r["_total"], reverse=True)
+    rows.sort(key=lambda r: r["_total"] if r["_total"] is not None else -1e9, reverse=True)
     return rows
 
 
@@ -163,10 +232,7 @@ def collect_rows_legacy(latest_only: bool = False,
             with p.open(encoding="utf-8", newline="") as fh:
                 for r in csv.DictReader(fh):
                     r["_bucket"] = fn.replace(".csv", "")
-                    try:
-                        r["_total"] = float(r["Margem total %"]) if r.get("Margem total %") else None
-                    except ValueError:
-                        r["_total"] = None
+                    r["_total"] = _row_margin(r)
                     if r["_total"] is None:
                         continue
                     rows.append(r)
@@ -242,6 +308,11 @@ def fmt_pct(v) -> str:
     return f"{f:.1f}%".replace(".", ",")
 
 
+def _cell(text: str) -> str:
+    """Texto de terceiro dentro de tabela markdown: "|" ou quebra de linha partiria a linha."""
+    return " ".join(str(text).replace("|", "/").split())
+
+
 def fmt_qty(v) -> str:
     """Qtd disponível (estoque do vendedor). '?' quando o adapter não parseou."""
     if v in (None, "", "-"):
@@ -277,7 +348,7 @@ def md_link(label: str, url: str) -> str:
     remote-control, 2026-08-04) — %28/%29 abre igual no site. O adapter já
     sanitiza na coleta (liga_adapter._sanitize_product_url); aqui é a mesma
     defesa pra CSVs antigos re-snapshotados."""
-    if not url:
+    if not url or not url.lower().startswith(("http://", "https://")):
         return label
     url = quote(url, safe="%/?&=:+,*")
     return f"[{label}]({url})"
@@ -407,26 +478,22 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
 
         br_ref = _to_float(ref.get("Preço BR (R$)"))
         tcg_brl = _to_float(ref.get("Preço US (R$)"))
-        if br_ref and tcg_brl:
-            margem = (tcg_brl - br_ref) / br_ref * 100.0
-            delta = tcg_brl - br_ref
-        else:
+        margem = margem_venda(br_ref, tcg_brl)
+        delta = tcg_brl - br_ref if margem is not None else None
+        if margem is None:
             margem = ref.get("_total")
-            delta = None
 
         # Lado de VENDA (eBay US) — da MESMA oferta de referência do grupo
         # (nunca cruzamos campos de anúncios diferentes). Colunas informativas;
         # CSV antigo sem as colunas eBay -> None -> células '-'.
         ebay_usd = _to_float(ref.get("eBay menor anúncio (US$)"))
         ebay_brl = _to_float(ref.get("eBay menor anúncio (R$)"))
-        ebay_margem = ((ebay_brl - br_ref) / br_ref * 100.0
-                       if (br_ref and ebay_brl) else None)
+        ebay_margem = margem_venda(br_ref, ebay_brl)
 
         # Modo ebay_sold: "Preço US" é a VENDA; o TCGplayer informativo vem das colunas
         # `Ref. TCG`. Margem vs TCG recalculada na MESMA oferta de referência.
         tcg_info_brl = _to_float(ref.get("Ref. TCG (R$)"))
-        tcg_info_margem = ((tcg_info_brl - br_ref) / br_ref * 100.0
-                           if (br_ref and tcg_info_brl) else None)
+        tcg_info_margem = margem_venda(br_ref, tcg_info_brl)
 
         out.append(
             {
@@ -452,6 +519,7 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
                 "ebay_brl": ebay_brl,        # idem em R$ (câmbio do scan)
                 "ebay_margem": ebay_margem,  # informativa; nunca classifica
                 "margem": margem,
+                "roi": roi_aquisicao(br_ref, tcg_brl),
                 "delta": delta,
                 "qtd_total": int(sum(qtys)) if qtys else None,
                 "qtd_partial": qtd_partial,  # algum anúncio sem estoque parseado
@@ -620,7 +688,7 @@ def main() -> None:
             legacy = True
             scope = "última run (legado — sem unified_deals.csv)"
         else:
-            rows = collect_rows_unified(scan_dir)
+            rows = collect_rows_unified(scan_dir, include_unpriced=True)
             scan_dir_used = scan_dir
             scope = f"`{scan_dir.name}`"
             if not rows:
@@ -716,12 +784,30 @@ def main() -> None:
                if sold_is_ref else
                "(rode `build_ebay_reference.py` — opcional; nada muda na classificação)")
         )
+    fx = _to_float(meta.get("fx"))
+    if fx:
+        fx_src = str(meta.get("fx_source") or "")
+        lines.append(f"**Câmbio**: US$ 1 = {fmt_brl(fx)}")
+        if "fallback" in fx_src:
+            lines.append(
+                "⚠️ **A cotação do dia não abriu**: o câmbio acima é o valor fixo do config, que "
+                "pode estar velho. Confira o dólar antes de confiar nas margens.")
+    gaps = coverage_gaps(meta)
+    if gaps:
+        lines.append("⚠️ **Coleta incompleta** (pode faltar oferta): " + " · ".join(gaps))
     lines.append("")
     lines.append(
         f"**Produtos**: 🟢 GREEN = {g_green} · 🟡 YELLOW = {g_yellow} · "
         f"🔴 RED = {g_red} · **Total produtos** = {len(groups)} "
         f"_(consolidados de {len(rows)} anúncios: {n_green} GREEN / {n_yellow} YELLOW / {n_red} RED)_"
     )
+    discarded = count_discarded(scan_dir_used) if scan_dir_used else {}
+    if discarded:
+        lines.append("")
+        lines.append(
+            f"_Fora da tabela, {sum(discarded.values())} anúncio(s) sem produto reconhecido: "
+            + " · ".join(f"{DISCARD_LABELS.get(k, k)} {v}"
+                         for k, v in sorted(discarded.items(), key=lambda kv: -kv[1])) + "._")
     lines.append("")
 
     # ── Entrega AGRUPADA POR PRODUTO: GREEN + YELLOW (acionáveis) ──
@@ -734,45 +820,45 @@ def main() -> None:
         if sold_is_ref:
             lines.append(
                 "| # | Status | Produto (EN) | Tipo | Ref. Nacional (R$) | Venda eBay (R$) | Nº vendas | "
-                "Margem bruta % | Ref. TCG (R$) | Margem vs TCG % | Δ R$/unid | Qtd total | Ofertas | ⚠️ | Links |"
+                "Margem venda % | ROI aquisição % | Ref. TCG (R$) | Margem vs TCG % | Δ R$/unid | Qtd total | Ofertas | ⚠️ | Links |"
             )
-            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|")
+            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|")
         elif ebay_is_ref:
             lines.append(
                 "| # | Status | Produto (EN) | Tipo | Ref. Nacional (R$) | Ref. eBay (R$) | "
-                "Margem bruta % | Δ R$/unid | Qtd total | Ofertas | ⚠️ | Links |"
+                "Margem venda % | ROI aquisição % | Δ R$/unid | Qtd total | Ofertas | ⚠️ | Links |"
             )
-            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---|---|")
+            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|")
         else:
             lines.append(
                 "| # | Status | Produto (EN) | Tipo | Ref. Nacional (R$) | Ref. TCG (R$) | "
-                "Ref. eBay (R$) | Margem bruta % | Margem vs eBay % | Δ R$/unid | "
+                "Ref. eBay (R$) | Margem venda % | ROI aquisição % | Margem vs eBay % | Δ R$/unid | "
                 "Qtd total | Ofertas | ⚠️ | Links |"
             )
-            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|")
+            lines.append("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|")
         for i, g in enumerate(actionable, start=1):
             flag = "⚠️" if g["suspect"] else ""
             if sold_is_ref:
                 lines.append(
-                    f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | {g['tipo']} | "
+                    f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | {g['tipo']} | "
                     f"{fmt_brl(g['br_ref'])} | {sold_price_cell(g)} | {sold_n_cell(g)} | "
-                    f"{fmt_pct(g['margem'])} | {tcg_info_cell(g)} | {fmt_pct(g['tcg_info_margem'])} | "
+                    f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | {tcg_info_cell(g)} | {fmt_pct(g['tcg_info_margem'])} | "
                     f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                     f"{g['n_ofertas']} | {flag} | {group_links_cell(g)} |"
                 )
             elif ebay_is_ref:
                 lines.append(
-                    f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | {g['tipo']} | "
+                    f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | {g['tipo']} | "
                     f"{fmt_brl(g['br_ref'])} | {reference_price(fmt_brl(g['tcg_brl']), ebay_link(g['ref']) if ebay_is_ref else tcg_link(g['ref']))} | "
-                    f"{fmt_pct(g['margem'])} | "
+                    f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | "
                     f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                     f"{g['n_ofertas']} | {flag} | {group_links_cell(g)} |"
                 )
             else:
                 lines.append(
-                    f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | {g['tipo']} | "
+                    f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | {g['tipo']} | "
                     f"{fmt_brl(g['br_ref'])} | {reference_price(fmt_brl(g['tcg_brl']), ebay_link(g['ref']) if ebay_is_ref else tcg_link(g['ref']))} | {reference_price(fmt_brl(g['ebay_brl']), ebay_link(g['ref']))} | "
-                    f"{fmt_pct(g['margem'])} | {fmt_pct(g['ebay_margem'])} | "
+                    f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | {fmt_pct(g['ebay_margem'])} | "
                     f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                     f"{g['n_ofertas']} | {flag} | {group_links_cell(g)} |"
                 )
@@ -801,20 +887,20 @@ def main() -> None:
             lines.append("")
             if sold_is_ref:
                 # contrato duro: toda linha com [oferta] E link de referência
-                lines.append("| Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem bruta % | Links |")
-                lines.append("|---|---|---:|---:|---:|---|")
+                lines.append("| Status | Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Links |")
+                lines.append("|---|---|---|---:|---:|---:|---:|---|")
             else:
-                lines.append("| Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem bruta % | Oferta |")
-                lines.append("|---|---|---:|---:|---:|---|")
+                lines.append("| Status | Vendedor | Fonte | Qtd disp. | Preço BR (R$) | Margem venda % | ROI aquisição % | Oferta |")
+                lines.append("|---|---|---|---:|---:|---:|---:|---|")
             for x in g["ladder"]:
-                vendedor = (x.get("Vendedor") or "—").strip() or "—"
+                vendedor = _cell(x.get("Vendedor") or "") or "—"
                 oferta_url = (x.get("URL") or "").strip()
                 oferta = md_link("oferta", oferta_url) if oferta_url else "—"
                 if sold_is_ref:
                     oferta = links_cell(x, sold_mode=True)
                 lines.append(
-                    f"| {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
-                    f"{fmt_brl(x.get('Preço BR (R$)'))} | {fmt_pct(x.get('Margem total %'))} | {oferta} |"
+                    f"| {_bucket_label(x['_bucket'], x.get('_total'))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
+                    f"{fmt_brl(x.get('Preço BR (R$)'))} | {fmt_pct(x.get('_total'))} | {fmt_pct(roi_aquisicao(_to_float(x.get('Preço BR (R$)')), _to_float(x.get('Preço US (R$)'))))} | {oferta} |"
                 )
             lines.append("")
 
@@ -833,43 +919,43 @@ def main() -> None:
     if sold_is_ref:
         lines.append(
             "| # | Status | Produto (EN) | Ref. Nacional (R$) | Venda eBay (R$) | Nº vendas | "
-            "Margem bruta % | Ref. TCG (R$) | Margem vs TCG % | Δ R$/unid | Qtd total | Ofertas | Links |"
+            "Margem venda % | ROI aquisição % | Ref. TCG (R$) | Margem vs TCG % | Δ R$/unid | Qtd total | Ofertas | Links |"
         )
-        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     elif ebay_is_ref:
         lines.append(
             "| # | Status | Produto (EN) | Ref. Nacional (R$) | Ref. eBay (R$) | "
-            "Margem bruta % | Δ R$/unid | Qtd total | Ofertas | Links |"
+            "Margem venda % | ROI aquisição % | Δ R$/unid | Qtd total | Ofertas | Links |"
         )
-        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---|")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|")
     else:
         lines.append(
             "| # | Status | Produto (EN) | Ref. Nacional (R$) | Ref. TCG (R$) | "
-            "Ref. eBay (R$) | Margem bruta % | Δ R$/unid | Qtd total | Ofertas | Links |"
+            "Ref. eBay (R$) | Margem venda % | ROI aquisição % | Δ R$/unid | Qtd total | Ofertas | Links |"
         )
-        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for i, g in enumerate(groups, start=1):
         if sold_is_ref:
             lines.append(
-                f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | "
+                f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | "
                 f"{fmt_brl(g['br_ref'])} | {sold_price_cell(g)} | {sold_n_cell(g)} | "
-                f"{fmt_pct(g['margem'])} | {tcg_info_cell(g)} | {fmt_pct(g['tcg_info_margem'])} | "
+                f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | {tcg_info_cell(g)} | {fmt_pct(g['tcg_info_margem'])} | "
                 f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                 f"{g['n_ofertas']} | {group_links_cell(g)} |"
             )
         elif ebay_is_ref:
             lines.append(
-                f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | "
+                f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | "
                 f"{fmt_brl(g['br_ref'])} | {reference_price(fmt_brl(g['tcg_brl']), ebay_link(g['ref']) if ebay_is_ref else tcg_link(g['ref']))} | "
-                f"{fmt_pct(g['margem'])} | "
+                f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | "
                 f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                 f"{g['n_ofertas']} | {group_links_cell(g)} |"
             )
         else:
             lines.append(
-                f"| {i} | {group_status_label(g)} | {g['produto'][:60]} | "
+                f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | "
                 f"{fmt_brl(g['br_ref'])} | {reference_price(fmt_brl(g['tcg_brl']), ebay_link(g['ref']) if ebay_is_ref else tcg_link(g['ref']))} | {reference_price(fmt_brl(g['ebay_brl']), ebay_link(g['ref']))} | "
-                f"{fmt_pct(g['margem'])} | "
+                f"{fmt_pct(g['margem'])} | {fmt_pct(g['roi'])} | "
                 f"{fmt_brl(g['delta'])} | {fmt_qtd_total(g)} | "
                 f"{g['n_ofertas']} | {group_links_cell(g)} |"
             )
@@ -900,16 +986,16 @@ def main() -> None:
         lines.append("- **Links** = `[oferta](anúncio BR mais barato) · [TCG](página TCGplayer, validação secundária) · [eBay](menor anúncio ativo US — a referência)` numa coluna só (modelo MYP). A oferta linkada é a unidade de menor preço; as demais estão no detalhamento.")
     else:
         lines.append("- **Links** = `[oferta](anúncio BR mais barato) · [TCG](página TCGplayer) · [eBay](menor anúncio ativo US)` numa coluna só (modelo MYP). A oferta linkada é a unidade de menor preço; as demais estão no detalhamento. O `[eBay]` só aparece quando a referência de venda cobriu o SKU.")
-    lines.append(f"- **Margem bruta %** = (Ref. {ref_name} − Ref. Nacional) / Ref. Nacional × 100 — só preço vs preço, SEM taxas/frete. Custos operacionais ficam fora do scanner (o operador calcula por fora).")
+    lines.append(f"- **Margem venda %** = (Ref. {ref_name} − Ref. Nacional) / Ref. {ref_name} × 100: quanto do preço de venda sobra. É ela que decide o corte de 30%. **ROI aquisição %** = o mesmo lucro sobre o preço de COMPRA, só informativo. As duas são brutas, SEM taxas/frete (o operador calcula por fora). Relatórios até 22/12/2026 usavam a base compra e não são comparáveis.")
     if not ebay_is_ref and not sold_is_ref:
         lines.append("- **Ref. eBay (R$)** e **Margem vs eBay %** = lado de VENDA (eBay US, onde se vende via Probstein): menor anúncio ATIVO — é PEDIDA, não venda realizada, e NÃO inclui frete. Colunas INFORMATIVAS: nunca mudam a classificação GREEN/YELLOW/RED, que segue 100% a Ref. TCG.")
         lines.append("- Referência eBay vem de `build_ebay_reference.py` (opcional). Sem ela, as colunas eBay ficam `-` e nada mais muda.")
     lines.append(f"- **Δ R$/unid** = Ref. {ref_name} R$ − Ref. Nacional R$, em reais por unidade do produto.")
     lines.append("- **⚠️** = produto com alguma oferta que precisa de conferência manual (match ambíguo YELLOW ou margem/variante suspeita) — o motivo está listado acima.")
     if sold_is_ref:
-        lines.append("- **GREEN** = margem bruta ≥ 30% vs a VENDA realizada (n ≥ 2, referência do dia) · **YELLOW** = match ambíguo, amostra fina (n < 2), fallback no anúncio ativo ou referência defasada · **RED** = < 30%, margem anômala (> 200%), sem match, sem referência ou preço inválido. (Selado NÃO tem piso de preço.)")
+        lines.append("- **GREEN** = margem venda ≥ 30% vs a VENDA realizada (n ≥ 2, referência do dia) · **YELLOW** = match ambíguo, amostra fina (n < 2), fallback no anúncio ativo ou referência defasada · **RED** = < 30%, margem anômala (≥ 66,7% da venda = ROI de 200%), sem match, sem referência ou preço inválido. (Selado NÃO tem piso de preço.)")
     else:
-        lines.append("- **GREEN** = margem bruta ≥ 30% · **YELLOW** = match ambíguo (1 anúncio casa com 2+ SKUs) · **RED** = < 30%, sem match, sem referência US ou preço inválido. (Selado NÃO tem piso de preço — o piso R$50 vale só para cartas avulsas.)")
+        lines.append("- **GREEN** = margem venda ≥ 30% · **YELLOW** = match ambíguo (1 anúncio casa com 2+ SKUs) · **RED** = < 30%, sem match, sem referência US ou preço inválido. (Selado NÃO tem piso de preço — o piso R$50 vale só para cartas avulsas.)")
     lines.append("- Sem recomendação de compra — o operador decide capital.")
     lines.append("")
     lines.append(f"Gerado em {datetime.now(timezone.utc).isoformat(timespec='seconds')} via `scripts/snapshot.py`")

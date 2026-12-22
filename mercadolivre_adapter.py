@@ -53,7 +53,7 @@ import urllib.request
 from pathlib import Path
 
 from lib.env import load_dotenv_if_present
-from lib.errors import SourceBlockedError
+from lib.errors import SourceBlockedError, coverage_gaps
 from lib.firecrawl import FirecrawlFetcher  # transporte /scrape compartilhado (Issue #13)
 
 # Busca por TIPO de produto (queries amplas); o matcher do scanner filtra
@@ -332,7 +332,7 @@ TYPE_TO_QUERY = {
     "Premium Collection": ["pokemon-premium-collection-ingles"],
     "Tin":                ["pokemon-tin-ingles"],
     "Booster Pack":       ["pokemon-sleeved-booster-ingles"],
-    "Blister Pack":       ["pokemon-blister-ingles"],
+    "Blister":            ["pokemon-blister-ingles"],
 }
 
 
@@ -344,6 +344,10 @@ def _derive_queries(registry: list[dict]) -> list[str]:
             continue
         for q in TYPE_TO_QUERY.get(sku.get("product_type", ""), []):
             queries.add(q)
+    sem_busca = {t for t in (x.get("product_type", "") for x in registry) if t not in TYPE_TO_QUERY}
+    if sem_busca:
+        print(f"  [aviso] ML: sem busca própria p/ {', '.join(sorted(sem_busca))} "
+              "(só aparecem se outra busca os trouxer)")
     return sorted(queries)
 
 
@@ -399,6 +403,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
     fetcher = _make_fetcher(ml_cfg)
     all_listings: list[dict] = []
     seen_ids: set[str] = set()
+    empty = 0
     failed = 0  # buscas que não entregaram HTML (block ou transitório)
     try:
         for i, (label, url) in enumerate(targets):
@@ -416,6 +421,9 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 print(f"  [aviso] busca ML falhou para '{label}': {exc}")
                 continue
             results = parse_search_results(html)
+            if not results:
+                empty += 1
+                print(f"  [aviso] ML: 0 anúncios lidos para '{label}' (sem oferta ou layout mudou)")
             if seller_allow and mode != "stores":
                 before = len(results)
                 results = [r for r in results
@@ -442,6 +450,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 time.sleep(delay + random.uniform(0, 0.75))
     finally:
         fetcher.close()
+        config.setdefault("_coverage", {})["mercadolivre"] = coverage_gaps(failed, empty, len(targets))
 
     # BLOQUEADA honesto só no fim: todas as buscas falharam E nada coletado.
     # (Mesma trilha de Amazon PR #9 / OLX PR #10 — não mascarar block como

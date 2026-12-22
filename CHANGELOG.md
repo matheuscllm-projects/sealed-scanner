@@ -3,6 +3,47 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-22 — revisão geral: margem sobre a venda e fim das perdas em silêncio
+
+**Margem (regra da frota).** `Margem venda = (referência − compra) / referência` decide o
+corte de 30%; `ROI aquisição` (sobre a compra) vira coluna informativa. O número do corte
+não mudou, a base sim: oferta com ROI entre 30% e 42,8% era GREEN e agora é RED. O teto de
+200% de ROI virou 2/3 de margem, o mesmo ponto; config antigo com teto ≥ 1 é convertido. O
+corte compara o valor exato (29,996% não passa mais). Relatórios antigos não são comparáveis.
+
+**Oferta boa que se perdia**
+- 29 SKUs só tinham nome em português e nunca casavam com o eBay: ficavam sem referência e
+  tudo deles virava RED. Novos campos `ebay_match` e `ebay_query` no registry.
+- Liga: só a 1ª página de cada categoria era lida. Agora todas (`max_category_pages: 10`;
+  o modo pago continua em 1). Perfil One Piece sobe de 30 para 200 produtos por categoria.
+- Liga: uma imagem de preço que não baixava derrubava a coleta inteira. Agora perde só a
+  página, depois de uma nova tentativa.
+- OLX/ML: blister nunca era buscado (a chave não batia com o `product_type`).
+- Entrega: match ambíguo (YELLOW) e produto sem referência sumiam da tabela.
+
+**Oferta falsa**
+- Liga: dígito de preço ilegível era pulado (R$ 1.299,90 virava R$ 299,90). Agora a oferta
+  fica fora, com aviso. Oferta de outro idioma dentro da página "(ING)" também sai.
+- Venda realizada: lote não conta mais para o mínimo de 2 vendas; coleta parcial não
+  carimba a referência inteira como "de hoje".
+- Menor anúncio do eBay: título que cita outro set não serve mais de referência.
+- `build_us_reference.py`: resposta vazia ou com menos da metade dos preços não apaga a
+  referência anterior (sai com código 1).
+
+- OLX/ML/Amazon: "Booster Box Fagulhas Impetuosas" (edição Copag) casava o SKU inglês e
+  saía GREEN. Sem "inglês/english/EN" no título agora é YELLOW; JP, KOR, tailandês etc. saem.
+- Vendas do eBay: carta promo, fichário ou jumbo tirado da caixa, e caixa com N pacotes
+  vendida como 1, não entram mais na referência.
+- `snapshot_friendly.py` e a escada da entrega mostram o status de cada oferta.
+
+**Falha que aparece.** `run_meta.json` ganha `source_status`; a entrega avisa coleta
+incompleta, câmbio de reserva e quantos anúncios ficaram fora por motivo.
+
+**Outros.** `snapshot_friendly.py` refeito: somava scans antigos e dizia "compre agora";
+agora lê o mesmo scan da entrega e não recomenda. Painel: texto e link de anúncio
+escapados, venda e ROI expostos. Uma suíte por correção em `test_revisao_2026_12_22.py`,
+`test_segunda_revisao_2026_12_22.py`, `test_margem_sobre_venda.py`, `test_liga_pagination.py` e `test_coleta_incompleta.py`.
+
 ## 2026-09-04 — referência do DIA garantida pelo runner canônico
 
 **Problema:** desde 2026-08-15 o config exige referência de no máximo 1 dia

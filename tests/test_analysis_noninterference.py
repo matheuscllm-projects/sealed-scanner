@@ -43,7 +43,7 @@ def test_analyze_nao_toca_o_csv_do_scan(tmp_path, monkeypatch):
 def test_compute_margin_segue_com_4_chaves():
     out = S.compute_margin(100.0, 30.0, {"currency": {"usd_brl": 5.0}})
     assert set(out) == {"us_price_brl", "gross_profit_brl",
-                       "total_margin_pct", "us_discount_pct"}
+                       "total_margin_pct", "roi_pct"}
 
 
 def _run_snapshot(tmp_path, monkeypatch, results_root, out_dir):

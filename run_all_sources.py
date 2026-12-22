@@ -268,6 +268,11 @@ def run(args: argparse.Namespace) -> int:
             "us_ref_captured_at": ref_data.get("captured_at", ""),
             "ebay_ref_captured_at": (ebay_data or {}).get("captured_at", ""),
             "ebay_stats": {k: v for k, v in ebay_stats.items() if k != "loaded"},
+            # Status por fonte: a entrega avisa quando a coleta veio incompleta.
+            "source_status": [
+                {"source": i["source"], "status": i["status"], "n_listings": i["n_listings"],
+                 "gaps": (config.get("_coverage") or {}).get(i["source"]) or []}
+                for i in summaries],
             "stamp": stamp,
         }
         (out_dir / "run_meta.json").write_text(

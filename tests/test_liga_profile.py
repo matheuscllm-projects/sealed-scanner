@@ -118,6 +118,10 @@ def test_fetch_listings_absent_categorias_keeps_pokemon_defaults(monkeypatch):
     # Pokémon do módulo, no domínio da Liga Pokémon.
     fake = _FakeFetcher()
     monkeypatch.setattr(L, "_make_fetcher", lambda cfg: fake)
-    L.fetch_listings({"liga": {}})
-    assert len(fake.urls) == len(L.DEFAULT_CATEGORIES)
+    cfg = {"liga": {"delay_seconds": 0}}
+    L.fetch_listings(cfg)
+    assert len(set(fake.urls)) == len(L.DEFAULT_CATEGORIES)
     assert all(u.startswith("https://www.ligapokemon.com.br/") for u in fake.urls)
+    # categoria vazia ganha 1 nova tentativa e aparece como lacuna, nunca em silêncio
+    assert len(fake.urls) == 2 * len(L.DEFAULT_CATEGORIES)
+    assert len(cfg["_coverage"]["liga"]) == len(L.DEFAULT_CATEGORIES)

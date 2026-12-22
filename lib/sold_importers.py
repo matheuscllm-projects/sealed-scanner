@@ -108,6 +108,15 @@ def _included_content(low: str, counted: str) -> bool:
         return False
     holder = _TIN_HOLDER_RE if m.group(0).startswith("tin") else _ANY_HOLDER_RE
     return bool(holder.search(low))
+# Caixa/saco com N pacotes vendida como se fosse 1: "Sleeved Booster Packs 24ct Box",
+# "24 Booster Packs", "Mini Booster Pack Bag 50". Só em título de PACOTE, sem recipiente
+# que explique a contagem ("Booster Box 36ct" descreve a caixa).
+_BULK_PACK_RE = re.compile(
+    r"\b\d{1,3}\s*-?\s*(?:ct|count)\b|\b(?:box|bag|carton)\s+of\s+\d{1,3}\b|\bbag\s+\d{1,3}\b"
+    r"|\b" + _NUM + r"\s+(?:sleeved\s+)?booster\s+packs\b")
+_PACK_TITLE_RE = re.compile(r"\b(?:booster|mini|sleeved)\s+packs?\b")
+_PACK_HOLDER_RE = re.compile(r"\b(?:booster\s+box|booster\s+bundle|etb|elite|blister|tin|collection|build)\b")
+_CARTON_RE = re.compile(r"\bcarton\b")
 _NOMINAL_PACK_COUNTS = frozenset({3, 4, 5, 6, 9, 10, 12, 18, 24, 36})
 # Número do set, nunca quantidade ("Scarlet & Violet 151"): removido antes de ler lote.
 _SET_NUMBER_RE = re.compile(r"\b151\b")
@@ -119,7 +128,7 @@ _LOT_TOKEN_RE = re.compile(r"\blot\b|\blote\b|\bcase\b|\bbundle of\b|\bset of\b|
 # ── normalização: UMA semântica de matching na frota — a do scanner (whole-word,
 # sem acento). Import duro de propósito (revisão v2): um fallback local silencioso
 # esconderia o scanner quebrado e deixaria as duas cópias divergirem.
-from sealed_arbitrage_scanner import contains_term, normalize  # noqa: E402
+from sealed_arbitrage_scanner import contains_term, ebay_side_terms, normalize  # noqa: E402
 
 
 def non_en_marker(title: str) -> str:
@@ -174,6 +183,9 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
             return True, units
     if _PAIR_RE.search(low):
         return True, 2
+    if _CARTON_RE.search(low) or (_BULK_PACK_RE.search(low) and _PACK_TITLE_RE.search(low)
+                                  and not _PACK_HOLDER_RE.search(low)):
+        return True, None
     m = _PACKS_PLURAL_RE.search(low)
     n = _as_units(m.group(1)) if m else None
     if n and n > 1 and n not in _NOMINAL_PACK_COUNTS:
@@ -188,7 +200,11 @@ def _sku_terms(sku) -> dict:
     """Extrai id + termos de um SKU (dataclass/objeto com atributos OU dict cru
     do YAML com `match`)."""
     if isinstance(sku, dict):
-        m = sku.get("match") or {}
+        m = dict(sku.get("match") or {})
+        over = sku.get("ebay_match") or {}
+        m.update({k: v for k, v in over.items() if k != "extra_exclude_terms"})
+        m["exclude_terms"] = (list(m.get("exclude_terms") or [])
+                              + list(over.get("extra_exclude_terms") or []))
 
         def get(k, d=None):
             if k in ("id", "name", "product_type", "era_umbrella"):
@@ -197,8 +213,10 @@ def _sku_terms(sku) -> dict:
                 return sku.get("set", d)
             return m.get(k, d)
     else:
+        side = ebay_side_terms(sku)
+
         def get(k, d=None):
-            return getattr(sku, k, d)
+            return side[k] if k in side else getattr(sku, k, d)
     return {
         "id": get("id"),
         "set_terms": list(get("set_terms", []) or []),
@@ -277,7 +295,22 @@ SOLD_COMBO_TERMS = (
     "and others", "and more", "extras", "costco", "pins", "handmade", "30th",
 )
 # Carta/acessório avulso: nunca é o selado.
-SOLD_SINGLE_TERMS = ("black star", "portfolio")
+SOLD_SINGLE_TERMS = (
+    "black star", "portfolio", "binder only", "card only", "cards only", "promo only",
+    "pack only", "jumbo only", "jumbo card only", "stamped promo", "promo stamped",
+)
+# "117/159": número de carta avulsa. Só vale sem prova de caixa fechada no título.
+_CARD_FRACTION_RE = re.compile(r"\b(?:\d{3}\s?/\s?\d{2,3}|\d{1,3}\s?/\s?\d{3})\b")
+
+
+def single_from_product(title: str, norm: str) -> bool:
+    """Carta, fichário ou jumbo tirado de dentro do produto e vendido sozinho."""
+    if any(_has(norm, x) for x in SOLD_SINGLE_TERMS):
+        return True
+    if _has(norm, "sealed"):
+        return False
+    return bool(_CARD_FRACTION_RE.search(title)) or _has(norm, "stamped")
+
 # Vetos de UNIDADE: display/case = caixa com N unidades, nunca a unidade.
 SOLD_UNIT_TERMS = ("display", "displays", "case", "cases")
 _PROTECTOR_CASE_RE = re.compile(r"\b(?:w|with)\s+(?:a\s+|plastic\s+|acrylic\s+|protective\s+)?case\b")
@@ -294,7 +327,8 @@ SOLD_EXCLUDES_BY_TYPE = {
                      "booster bundle", "booster bundles"),
     "mini tin": ("art card", "sticker", "sticker set", "bundle"),
 }
-_NAME_ALIASES = {"pc": "pokemon center"}   # "PC ETB" = Pokémon Center ETB
+_NAME_ALIASES = {"pc": "pokemon center",   # "PC ETB" = Pokémon Center ETB
+                 "build and battle": "build battle"}   # "Build and Battle" = "Build & Battle"
 # Peso/medida = pacote selecionado na balança ("22.48g", "(161g!)", "3.75mm");
 # "unweighed" passa (sem número).
 _WEIGHT_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,2})?\s?(?:g|gr|grams?|mm)(?![a-z])")
@@ -365,6 +399,8 @@ def sold_only_reject(title: str, norm: str, t: dict, foreign: dict | None = None
     # "w/ case" = protetor que acompanha a unidade, não "case" (caixa com N unidades)
     norm_terms = _PROTECTOR_CASE_RE.sub(" ", norm)
     if any(_has(norm_terms, x) and not _exempt_by_name(x, name_norm) for x in terms):
+        return True
+    if single_from_product(title, norm):
         return True
     if (_WEIGHT_RE.search(low) or _TAG_GRADE_RE.search(low) or _FREE_ITEM_RE.search(low)
             or _HEAVY_RE.search(norm)):

@@ -14,7 +14,7 @@ Instruções para qualquer sessão Claude Code (local ou nuvem) que trabalhe nes
 **Plataforma de arbitragem de produtos SELADOS de colecionáveis** (booster box,
 ETB, fat pack, lata, blister, kit, pré-lançamento…): compara ofertas em
 marketplaces BR (Liga, OLX, MercadoLivre, Amazon BR) com a referência US do
-TCGplayer, classifica por margem bruta e — desde 2026-08-03 — mostra também a
+TCGplayer, classifica por margem venda (sobre a venda) e — desde 2026-08-03 — mostra também a
 **referência do lado de VENDA** (menor anúncio ativo no eBay US, onde o operador
 vende via Probstein) e a **ROTA** (onde comprar → para onde vender) de cada run.
 Suporta **perfis por JOGO** (`--game`): **Pokémon** (default, comportamento
@@ -28,7 +28,7 @@ histórico) e **One Piece TCG** (primeira expansão de nicho). Repo GitHub:
 
 Invariantes que valem para TODOS os scanners:
 
-- **Margem BRUTA, mínimo 30%** — só `(revenda − compra)/compra`, sem nenhuma taxa embutida (frete, cartão, IOF — o operador calcula por fora).
+- **Margem venda BRUTA, mínimo 30%** — `(revenda − compra)/revenda`, sem nenhuma taxa embutida (frete, cartão, IOF — o operador calcula por fora). `ROI aquisição = (revenda − compra)/compra` sai ao lado, só informativo; nunca converter 30% de margem em 30% de ROI (compra 70 / venda 100 = margem 30%, ROI 42,9%).
 - **Piso de relevância R$50 (~US$10) — SÓ para cartas avulsas (singles).** Produtos SELADOS não têm piso (decisão do operador, 2026-06-27); lá o único critério é a margem ≥30%.
 - **Só Near Mint** — condição por match EXATO `== "NM"`, nunca substring (já vazou SP).
 - **Nunca inventar preço** — fonte falhou → marca fallback/erro e segue; jamais fabrica número.
@@ -63,18 +63,20 @@ Erros recorrentes (3 famílias — detalhe no manual):
 
 1. **SEM PISO DE PREÇO** (`config.yaml: filters.min_brazil_price_brl: 0`, decisão
    do operador 2026-06-27): selado não tem piso; o único critério de GREEN é
-   margem bruta ≥30% (`deal_criteria.min_total_margin_pct`, **fração** `0.30`).
+   margem venda ≥30% (`deal_criteria.min_total_margin_pct`, **fração** `0.30`).
    **NÃO reintroduzir** o piso R$50 das cartas avulsas aqui — ele vale só para
    singles. Não re-perguntar. Preço 0/malformado continua RED via o zero-guard de
    `compute_margin` (margem 0% < 30%), nunca GREEN.
-2. **Margem bruta pura, threshold em FRAÇÃO** (`0.30` = 30%) — convenção
+2. **Margem bruta pura SOBRE A VENDA, threshold em FRAÇÃO** (`0.30` = 30%;
+   migrado da base compra em 2026-12-22, relatórios de antes não são
+   comparáveis; o corte compara o valor exato, sem arredondar) — convenção
    Selados/CardTrader/COMC; MYP/Liga/eBay usam percentual inteiro. Nenhuma taxa
    embutida: custos operacionais/frete foram REMOVIDOS do scanner por decisão do
    operador (só margem bruta, sem margem líquida; taxas por fora, na mão).
-3. **Teto de plausibilidade: margem > 200% → RED `margem_anomala`**
-   (`deal_criteria.review_above_margin_pct: 2.0`). Margem alta demais em selado
+3. **Teto de plausibilidade: ROI ≥ 200% (= margem venda ≥ 2/3) → RED
+   `margem_anomala`** (`deal_criteria.review_above_margin_pct: 0.6667`, 2/3). Margem alta demais em selado
    quase sempre é artefato de match (ex.: fichário/álbum avulso ~R$230 casando o
-   SKU "151 Binder Collection" US$240 = 432% fantasma). Match HIGH acima do teto
+   SKU "151 Binder Collection" US$240 = ROI 432% fantasma). Match HIGH acima do teto
    NÃO vira GREEN — cai em RED auditável para verificação manual.
 4. **Referência US velha rebaixa GREEN → YELLOW**
    (`deal_criteria.max_reference_age_days: **1**` — decisão do operador
@@ -85,7 +87,9 @@ Erros recorrentes (3 famílias — detalhe no manual):
    refresh. O refresh é best-effort: falha de rede/chave só AVISA e o scan segue
    com a referência anterior (degradação honesta da regra nº 8).
 5. **YELLOW nunca é faixa de margem** — vem de match ambíguo (1 anúncio casa
-   2+ SKUs) ou do rebaixamento GREEN→YELLOW por referência velha (regra 4).
+   2+ SKUs), do rebaixamento GREEN→YELLOW por referência velha (regra 4) ou, em
+   OLX/ML/Amazon, de título que não prova ser inglês
+   (`scope.confirm_english_sources`, 2026-12-22: a caixa Copag saía GREEN).
    A classificação por margem é só GREEN/RED.
 6. **Exclusões documentadas do registry** (decisões do operador, não re-perguntar):
    - **Blister Duplo Heróis Excelsos [Tangela] e [Komala]** ficam FORA (decisão
@@ -161,7 +165,7 @@ Erros recorrentes (3 famílias — detalhe no manual):
   a selados**: tabela **agrupada por produto/SKU canônico** (não lista plana de
   anúncios), com status 🟢 GREEN / 🟡 YELLOW / 🔴 RED, Ref. Nacional (R$),
   Ref. TCG (US$→R$), **Ref. eBay (R$) + Margem vs eBay % (informativas, lado de
-  venda)** e Margem bruta % por linha; coluna `Links` =
+  venda)**, Margem venda % (decide) e ROI aquisição % (informativo) por linha; coluna `Links` =
   `[oferta](url) · [TCG](url) · [eBay](url)` (o `[eBay]` só quando a referência
   de venda cobriu o SKU). Cabeçalho traz a **Rota** e a idade/cobertura da
   referência de venda. Formato travado em `tests/test_snapshot_*` (contrato dos
@@ -388,7 +392,7 @@ watchdog.py, register_task.ps1                            apoio de execução no
 probe_liga_sealed.py / probe_olx_local.py                 sondas manuais de coleta
 SETUP-VALIDACAO.md           runbook das validações que exigem o PC/chaves do operador (§A–§D)
 mock_data/                   fixtures de listing p/ rodar sem rede (--mock; onepiece_listings.json p/ OP)
-tests/                       614 testes offline (gaps, matcher, gates, snapshot, adapters, eBay, perfis, painel, análise)
+tests/                       testes offline (gaps, matcher, gates, snapshot, adapters, eBay, perfis, painel, análise)
 ```
 
 Todas as premissas do scan (câmbio + fonte usada, filtros, critérios) ficam no
@@ -406,11 +410,18 @@ Todas as premissas do scan (câmbio + fonte usada, filtros, critérios) ficam no
   Firecrawl virou fallback LEGADO opt-in (pago, ~51 créditos/run sob block
   pesado).
 - **Match de acessório infla margem**: item avulso barato (fichário/álbum) pode
-  casar SKU selado caro — por isso o teto `margem_anomala` (>200% → RED). Nunca
+  casar SKU selado caro — por isso o teto `margem_anomala` (ROI ≥200% → RED). Nunca
   remover o teto para "destravar" um deal.
 - **Títulos PT do set**: Liga/OLX/ML são marketplaces BR — SKU só com nome EN
   perde ofertas em silêncio. Todo SKU precisa dos aliases PT em `set_terms`
   (classe de bug já corrigida em auditoria de 2026-06-27; ver CHANGELOG).
+- **O inverso também: o eBay é em inglês.** SKU cujo `match` só tem termos PT nunca
+  casa venda nem anúncio do eBay, fica sem referência e tudo dele vira RED (29 SKUs
+  até 2026-12-22). Nesses, preencher `ebay_match` (substitui as listas de `match` no
+  título em inglês; `extra_exclude_terms` soma) e, se preciso, `ebay_query`.
+- **A Liga pagina a categoria** (`&page=N`, ~54 produtos): `liga.max_category_pages`.
+  Tudo que a coleta não leu vai para `config["_coverage"]` → `run_meta.json` →
+  aviso "Coleta incompleta" no topo da entrega. Falha nova deve seguir esse caminho.
 - **Nunca deduzir/inventar termo de set ou referência**: SKU novo só entra com
   product_id real no tcgcsv e preço dentro da sanity band do tipo de produto.
   Produto sem referência limpa fica FORA (regras invioláveis nº 6).

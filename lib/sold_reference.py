@@ -21,7 +21,9 @@ Regras:
     mais recente (o link clicável da entrega) acompanham;
   - só venda nos EUA conta (`require_us`, default True — mesmo escopo do menor
     BIN, item nos EUA); SKU só com venda fora dos EUA fica SEM venda;
-  - `thin` = n < `min_sales_for_green` (default 2) — GREEN só com amostra >= 2;
+  - `thin` = vendas AVULSAS < `min_sales_for_green` (default 2) — lote entra na
+    mediana (por unidade) mas não conta para o mínimo: em 2026-11-16 um lote mais
+    uma venda de outro produto fecharam "2 vendas" e deram um GREEN falso;
   - SKU sem nenhuma venda = ausente do arquivo (nunca 0, nunca preço inventado).
 
 Saída canônica: `data/sold_reference.json` (gitignored). `captured_at` é a hora
@@ -219,7 +221,7 @@ def aggregate_sold_reference(sales: list[dict], now, config: dict | None) -> dic
     `usd` = mediana (2 casas), `n`, min/max, `last_sold` (maior data conhecida),
     `url` = a VENDA datada mais recente COM link (contador de anúncio ativo só
     quando não há venda datada — o [eBay] da entrega é a venda, não a pedida),
-    `sources` = contagem por origem, `thin` = n < min_sales_for_green.
+    `sources` = contagem por origem, `thin` = vendas avulsas < min_sales_for_green.
     SKU cujas vendas não têm NENHUM link fica fora (`skipped_no_url`): a entrega
     exige o link e não inventamos URL."""
     c = sold_ref_cfg(config)
@@ -259,6 +261,7 @@ def aggregate_sold_reference(sales: list[dict], now, config: dict | None) -> dic
         sources: dict[str, int] = {}
         for p in used:
             sources[p["source"]] = sources.get(p["source"], 0) + 1
+        n_unit = sum(1 for p in used if not p.get("from_lot"))
         entries[sid] = {
             "usd": round(float(median(prices)), 2),
             "n": len(used),
@@ -269,7 +272,8 @@ def aggregate_sold_reference(sales: list[dict], now, config: dict | None) -> dic
             "status": "ok",
             "location_scope": scope,
             "seller_country": country,
-            "thin": len(used) < min_n,
+            "n_unit": n_unit,
+            "thin": n_unit < min_n,
             "sources": sources,
             "n_dated": len(dated),
             "n_non_us_dropped": len(pts) - len(used),

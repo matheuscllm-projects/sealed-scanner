@@ -519,6 +519,36 @@ def _build_class_digit_map(page_html: str, fetcher: _Fetcher) -> dict[str, str]:
     return class_to_digit
 
 
+def _read_digit_divs(container, class_to_digit: dict[str, str], label_cls: str) -> str | None:
+    """Lê os <div> filhos em ordem: dígitos, com "," no separador (imagem v2.png).
+
+    None quando um dígito não pôde ser lido. Pular o dígito trocava R$ 1.299,90 por
+    R$ 299,90 e fabricava uma oferta que não existe (ou estoque 12 por 2). Dígito
+    perdido = filho com as mesmas classes de apoio dos dígitos lidos (o wrapper,
+    ex. "mXxQb") mas sem classe de posição conhecida."""
+    children = [c for c in container.find_all("div", recursive=False)
+                if label_cls not in (c.get("class") or [])]
+    lidos = [set(c.get("class") or []) for c in children
+             if any(k in class_to_digit for k in c.get("class") or [])]
+    wrapper = set.intersection(*lidos) - set(class_to_digit) if lidos else set()
+    out = ""
+    for child in children:
+        if "v2.png" in (child.get("style", "") or ""):
+            out += ","
+            continue
+        cls_list = child.get("class") or []
+        digit = next((class_to_digit[c] for c in cls_list if c in class_to_digit), None)
+        if digit is None:
+            if wrapper & set(cls_list):
+                out += "~"      # dígito perdido ou separador de milhar desenhado de outro jeito
+            continue
+        out += digit
+    # Só é milhar se houver dígito antes e exatamente 3 depois ("1~299,90"); no resto é
+    # dígito perdido e o preço sai fora ("~299,90" era R$ 1.299,90 ou R$ 2.299,90?).
+    out = re.sub(r"(?<=\d)~(?=\d{3}(?!\d))", ",", out)
+    return None if not out or "?" in out or "~" in out else out
+
+
 def _decode_qty_block(qty_div, class_to_digit: dict[str, str]) -> int | None:
     """Decodifica '.quantity-with-image' (após o 'de ') em qty disponível.
 
@@ -534,45 +564,22 @@ def _decode_qty_block(qty_div, class_to_digit: dict[str, str]) -> int | None:
     """
     if qty_div is None:
         return None
-    s = ""
-    for child in qty_div.find_all("div", recursive=False):
-        cls_list = child.get("class") or []
-        # Pula o label "de "
-        if "imgnum-unid" in cls_list:
-            continue
-        for c in cls_list:
-            if c in class_to_digit:
-                s += class_to_digit[c]
-                break
-    if not s or "?" in s:
-        return None
-    try:
-        return int(s)
-    except ValueError:
-        return None
+    s = _read_digit_divs(qty_div, class_to_digit, "imgnum-unid")
+    return int(s) if s and s.isdigit() else None
 
 
 def _decode_price_block(price_div, class_to_digit: dict[str, str]) -> float | None:
-    """Reconstrói o preço caminhando pelos <div> filhos da .new-price."""
-    s = ""
-    for child in price_div.find_all("div", recursive=False):
-        cls_list = child.get("class") or []
-        # Ignora a label "R$"
-        if "imgnum-monet" in cls_list:
-            continue
-        # Separador decimal: <div style="background-image:...marketplace/v2.png">
-        style = child.get("style", "") or ""
-        if "v2.png" in style:
-            s += ","
-            continue
-        # Senão, achar a classe ofuscada e mapear pra dígito
-        for c in cls_list:
-            if c in class_to_digit:
-                s += class_to_digit[c]
-                break
-    s = s.replace(".", "").replace(",", ".").strip()
-    if not s or "?" in s:
+    """Reconstrói o preço caminhando pelos <div> filhos da .new-price ("R$" é a
+    label imgnum-monet). O último separador só é decimal com 2 dígitos depois dele;
+    os anteriores são milhar ("1,299,90" = 1299.90)."""
+    s = _read_digit_divs(price_div, class_to_digit, "imgnum-monet")
+    if not s:
         return None
+    groups = s.split(",")
+    if len(groups) > 1 and len(groups[-1]) == 2:
+        s = "".join(groups[:-1]) + "." + groups[-1]
+    else:
+        s = "".join(groups)
     try:
         return float(s)
     except ValueError:
@@ -582,8 +589,80 @@ def _decode_price_block(price_div, class_to_digit: dict[str, str]) -> float | No
 # --------------------------------------------------------------------------
 # Parse: listagem de categoria + página de produto
 # --------------------------------------------------------------------------
-def _category_url(categ: int, base: str = LIGA_BASE) -> str:
-    return f"{base}/?view=cards/search&tipo=1&card=categ%3D{categ}+searchprod%3D1"
+def _category_url(categ: int, base: str = LIGA_BASE, page: int = 1) -> str:
+    url = f"{base}/?view=cards/search&tipo=1&card=categ%3D{categ}+searchprod%3D1"
+    return f"{url}&page={page}" if page > 1 else url
+
+
+DEFAULT_MAX_CATEGORY_PAGES = 10
+FULL_PAGE = 50      # página com isto ou mais é "cheia": depois dela costuma haver outra
+
+
+def _try(fn, attempts: int, delay: float, retry_empty: bool = False):
+    """fn(), com nova tentativa em erro (e em resultado vazio, se `retry_empty`)."""
+    for left in range(attempts - 1, -1, -1):
+        try:
+            result = fn()
+        except Exception:  # noqa: BLE001 (rede, sprite, página de bloqueio)
+            if not left:
+                raise
+        else:
+            if result or not retry_empty or not left:
+                return result
+        time.sleep(delay)
+
+
+def list_category_products(fetcher: "_Fetcher", categ: int, base: str = LIGA_BASE,
+                           max_pages: int = DEFAULT_MAX_CATEGORY_PAGES, *,
+                           attempts: int = 1, delay: float = 0.0,
+                           gaps: list[str] | None = None) -> list[dict]:
+    """Todos os produtos de uma categoria, percorrendo `&page=N`.
+
+    A Liga pagina a listagem (~54 produtos por página, de todos os idiomas) e o scroll
+    infinito NÃO carrega a página seguinte (visto no ptbr-sealed-scanner em 2026-10-19).
+    Para na página vazia ou sem pcode novo (além do fim a Liga repete a última). O que
+    não foi lido vai para `gaps`. `max_pages` abaixo de 1 é config inválida: usa o default."""
+    gaps = gaps if gaps is not None else []
+    if max_pages < 1:
+        print(f"    [aviso] liga.max_category_pages={max_pages} inválido (precisa ser >= 1); "
+              f"usando {DEFAULT_MAX_CATEGORY_PAGES}")
+        max_pages = DEFAULT_MAX_CATEGORY_PAGES
+
+    def _read(page_n: int) -> list[dict]:
+        raw = fetcher.get(
+            _category_url(categ, base=base, page=page_n),
+            render=True, wait_for_selector='a[href*="prod/view"]',
+            scroll_until_stable=True,
+        )
+        return parse_category_products(raw.decode("utf-8", errors="replace"), base=base)
+
+    out: list[dict] = []
+    seen: set[int] = set()
+    full = True         # a página 1, e a que vem depois de uma cheia, não deveria vir vazia
+    for page_n in range(1, max_pages + 1):
+        try:
+            products = _try(lambda: _read(page_n), attempts, delay, retry_empty=full)
+        except Exception as exc:
+            if page_n == 1:
+                raise
+            # Página 2+ que falha não joga fora os produtos das anteriores.
+            print(f"    [aviso] categoria {categ}: página {page_n} falhou ({exc}); "
+                  f"seguindo com {len(out)} produto(s) das anteriores")
+            gaps.append(f"categ={categ} da página {page_n} em diante não abriu")
+            break
+        new = [p for p in products if p["pcode"] not in seen]
+        if not products and full and page_n > 1:
+            gaps.append(f"categ={categ}: página {page_n} veio vazia depois de uma cheia")
+        if not new:
+            break
+        full = len(products) >= FULL_PAGE
+        seen.update(p["pcode"] for p in new)
+        out.extend(new)
+        if page_n == max_pages > 1:
+            print(f"    [aviso] categoria {categ}: teto liga.max_category_pages={max_pages} atingido "
+                  "ainda com produto novo; o catálogo pode continuar")
+            gaps.append(f"categ={categ} tem mais de {max_pages} páginas")
+    return out
 
 
 def _product_url(pcode: int | str, base: str = LIGA_BASE) -> str:
@@ -643,12 +722,18 @@ def _name_product_type(name: str) -> str:
     return ""
 
 
+_BLOCK_TITLE_RE = re.compile(r"just a moment|um momento|attention required|access denied", re.I)
+
+
 def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
                        set_map: dict | None = None,
-                       type_map: dict | None = None) -> list[dict]:
+                       type_map: dict | None = None,
+                       stats: dict | None = None) -> list[dict]:
     """Extrai todas as ofertas (vendedor/preço/idioma/condição) de uma página de produto.
 
-    `set_map`/`type_map` = traduções PT→EN do perfil do jogo (None = Pokémon)."""
+    `set_map`/`type_map` = traduções PT→EN do perfil do jogo (None = Pokémon).
+    `stats["unread"]` soma as ofertas com preço ilegível. Página sem título e sem loja
+    (bloqueio do Cloudflare) levanta, para ganhar nova tentativa e entrar nas lacunas."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html_text, "lxml")
@@ -661,18 +746,23 @@ def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
         product_title_raw = title_tag["content"].split("|")[0].strip()
     elif soup.title:
         product_title_raw = soup.title.get_text().split("|")[0].strip()
+    if not soup.select_one("div.store") and (
+            not product_title_raw or _BLOCK_TITLE_RE.search(product_title_raw)):
+        raise RuntimeError("página sem produto (bloqueio?)")
     product_title = _translate_title(product_title_raw, set_map=set_map, type_map=type_map)
 
     # Decoder das classes ofuscadas (sprite específico desta página)
     class_to_digit = _build_class_digit_map(html_text, fetcher)
 
     listings: list[dict] = []
+    unread = 0
     for store in soup.select("div.store"):
         price_div = store.select_one(".new-price")
         if not price_div:
             continue
         price = _decode_price_block(price_div, class_to_digit)
         if price is None:
+            unread += 1
             continue
         lang_img = store.select_one(".lang img")
         lang_label = (lang_img.get("title", "") if lang_img else "").strip()
@@ -696,6 +786,10 @@ def parse_product_page(html_text: str, product_url: str, fetcher: _Fetcher,
             "condition": condition,
             "qty_avail": qty_avail,
         })
+    if unread:
+        print(f"      [aviso] {unread} oferta(s) com preço ilegível ficaram FORA: {product_url}")
+        if stats is not None:
+            stats["unread"] = stats.get("unread", 0) + unread
     return listings
 
 
@@ -745,21 +839,30 @@ def fetch_listings(config: dict) -> list[dict]:
     fetcher = _make_fetcher(liga_cfg)
     out: list[dict] = []
     seen_pcodes: set[int] = set()
+    # O que ficou de fora deste scan; o orquestrador leva p/ o cabeçalho da entrega.
+    gaps: list[str] = []
+    lost_products = 0
+    only_other_lang = unread = 0
+    page_stats: dict = {}
+    other_langs = set(LANG_MAP.values()) - keep_langs
+    # Nova tentativa e páginas extras só no modo grátis: no scraperapi cada página é paga.
+    attempts, max_pages = (1, 1) if mode == "scraperapi" else (
+        2, int(liga_cfg.get("max_category_pages", DEFAULT_MAX_CATEGORY_PAGES)))
+
     try:
         for categ in categories:
             cat_name = cat_names.get(categ, f"categ={categ}")
             print(f"  [liga] categoria {categ} ({cat_name}) — listando produtos...")
             try:
-                raw = fetcher.get(
-                    _category_url(categ, base=base),
-                    render=True, wait_for_selector='a[href*="prod/view"]',
-                    scroll_until_stable=True,
-                )
-                cat_html = raw.decode("utf-8", errors="replace")
+                products = list_category_products(fetcher, categ, base, max_pages,
+                                                  attempts=attempts, delay=delay, gaps=gaps)
             except Exception as exc:
                 print(f"    [aviso] falha ao listar categoria {categ}: {exc}")
+                gaps.append(f"categoria {cat_name} não abriu")
                 continue
-            products = parse_category_products(cat_html, base=base)
+            if not products:
+                print(f"    [aviso] categoria {categ} veio VAZIA (bloqueio ou layout mudou?)")
+                gaps.append(f"categoria {cat_name} veio vazia")
             filtered = [p for p in products if _name_lang(p["name"]) in keep_langs]
             print(f"    produtos: {len(products)} ({len(filtered)} {sorted(keep_langs)})")
             cut = len(filtered) - max_products_per_cat
@@ -770,21 +873,43 @@ def fetch_listings(config: dict) -> list[dict]:
                 print(f"    [aviso] categoria {categ}: {cut} produto(s) {'/'.join(sorted(keep_langs))} "
                       f"acima do teto max_products_per_category={max_products_per_cat} "
                       f"ficaram FORA do scan (suba o teto no config.yaml ou --max-por-categoria)")
+                gaps.append(f"{cut} produto(s) de {cat_name} acima do teto")
             for prod in filtered[:max_products_per_cat]:
                 if prod["pcode"] in seen_pcodes:
                     continue
                 seen_pcodes.add(prod["pcode"])
-                try:
+
+                def _read_product():
                     raw = fetcher.get(
                         prod["url"],
                         render=True, wait_for_selector=".new-price",
                     )
-                    page_html = raw.decode("utf-8", errors="replace")
+                    page_stats.clear()      # a 2ª tentativa não soma com a 1ª
+                    return parse_product_page(raw.decode("utf-8", errors="replace"),
+                                              prod["url"], fetcher, set_map=set_map,
+                                              type_map=type_map, stats=page_stats)
+
+                try:
+                    listings = _try(_read_product, attempts, delay)
                 except Exception as exc:
+                    # Perde só esta página; antes um sprite de preço que não baixou
+                    # derrubava a coleta inteira da Liga.
                     print(f"      [aviso] pcode={prod['pcode']} falhou: {exc}")
+                    lost_products += 1
                     continue
-                listings = parse_product_page(page_html, prod["url"], fetcher,
-                                              set_map=set_map, type_map=type_map)
+                # Bandeira de outro idioma dentro da página "(ING)" = loja vendendo a cópia
+                # PT-BR: preço de um produto, revenda do outro. Sem bandeira, ou com rótulo
+                # que não conhecemos, fica (e avisa): perder tudo por um rótulo novo é pior.
+                unread += page_stats.get("unread", 0)
+                kept = [x for x in listings if x["lang"] not in other_langs]
+                novos = {x["lang"] for x in kept} - keep_langs - {""}
+                if novos:
+                    print(f"      [aviso] pcode={prod['pcode']}: idioma desconhecido {sorted(novos)}")
+                if len(kept) < len(listings):
+                    print(f"      [aviso] pcode={prod['pcode']}: {len(listings) - len(kept)} "
+                          "oferta(s) de outro idioma ficaram FORA")
+                    only_other_lang += not kept
+                listings = kept
                 ptype = _name_product_type(prod["name"])
                 for i, lst in enumerate(listings, 1):
                     lst["id"] = f"LIGA-{prod['pcode']}-{i}"
@@ -796,6 +921,14 @@ def fetch_listings(config: dict) -> list[dict]:
                     time.sleep(delay)
     finally:
         fetcher.close()
+        _fetch_sprite_decoded.__dict__.pop("_cache", None)  # sprite muda a cada render
+        if lost_products:
+            gaps.append(f"{lost_products} página(s) de produto não abriram")
+        if unread:
+            gaps.append(f"{unread} oferta(s) com preço ilegível")
+        if only_other_lang:
+            gaps.append(f"{only_other_lang} produto(s) só com oferta de outro idioma")
+        config.setdefault("_coverage", {})["liga"] = gaps
     return out
 
 
