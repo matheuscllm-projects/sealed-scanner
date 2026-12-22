@@ -163,7 +163,7 @@ def test_config_pokemon_usa_ebay_sold_e_onepiece_segue_tcg():
     pk = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     op = yaml.safe_load((ROOT / "config_onepiece.yaml").read_text(encoding="utf-8"))
     assert pk["references"]["classification_source"] == "ebay_sold"
-    assert pk["sold_reference"]["window_days"] == 90 and pk["sold_reference"]["min_sales_for_green"] == 2
+    assert pk["sold_reference"]["window_days"] == 90 and pk["sold_reference"]["min_sales_for_green"] == 5
     assert op["references"]["classification_source"] == "tcg"
     assert "sold_reference" not in op
     assert S.csv_columns(op) == S.CSV_COLUMNS          # perfil OP: CSV idêntico
@@ -199,7 +199,7 @@ def test_orquestrador_ebay_sold_fim_a_fim(tmp_path, monkeypatch):
     monkeypatch.setattr(ORQ, "SCRIPT_DIR", tmp_path)
     (tmp_path / "data").mkdir()
     sold = _sold(200.0, 1)                                   # n=1: amostra fina
-    sold["entries"]["ssp-etb-en"] = {**sold["entries"][SKU], "n": 3, "thin": False}
+    sold["entries"]["ssp-etb-en"] = {**sold["entries"][SKU], "n": 5, "thin": False}
     (tmp_path / "data" / "sold_reference.json").write_text(json.dumps(sold), encoding="utf-8")
     (tmp_path / "data" / "us_reference.json").write_text(
         json.dumps({"captured_at": _now_iso(), "prices": {SKU: 300.0, "ssp-etb-en": 180.0}}), encoding="utf-8")

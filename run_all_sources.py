@@ -262,6 +262,7 @@ def run(args: argparse.Namespace) -> int:
             # 'tcg' (One Piece), 'ebay' ou 'ebay_sold' (Pokémon, venda realizada) —
             # snapshot.py usa p/ rotular as colunas de referência e as notas.
             "classification_reference": s.classification_reference_source(config),
+            "min_sales_for_green": ref_data.get("min_sales_for_green"),   # só no modo ebay_sold
             "sources": sources,
             "fx": config["currency"]["usd_brl"],
             "fx_source": fx_source,

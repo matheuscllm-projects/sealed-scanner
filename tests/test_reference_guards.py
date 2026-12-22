@@ -73,11 +73,11 @@ def _run_scan_with_captured_at(tmp_path, monkeypatch, captured_at, us_price=200.
     )
 
     # Operador 2026-11-16: o perfil Pokémon classifica pela VENDA REALIZADA
-    # (classification_source: ebay_sold) — referência de venda PINADA (n=3, GREEN
+    # (classification_source: ebay_sold) — referência de venda PINADA (n=5, GREEN
     # robusto); o us_reference acima vira só informativo (Ref. TCG).
     (tmp_path / "data" / "sold_reference.json").write_text(
-        json.dumps({"captured_at": captured_at, "min_sales_for_green": 2, "entries": {SKU_ID: {
-            "usd": us_price, "n": 3, "status": "ok", "thin": False, "last_sold": "2026-11-10",
+        json.dumps({"captured_at": captured_at, "min_sales_for_green": 5, "entries": {SKU_ID: {
+            "usd": us_price, "n": 5, "status": "ok", "thin": False, "last_sold": "2026-11-10",
             "url": "https://www.ebay.com/itm/111111111111"}}}), encoding="utf-8")
     listings = [{"id": "GOOD", "title": TITLE, "price_brl": 500.0, "seller": "v", "url": "u"}]
     mock = tmp_path / "listings.json"
@@ -130,11 +130,11 @@ def _run_orchestrator_with_captured_at(tmp_path, monkeypatch, captured_at, us_pr
     )
 
     # Operador 2026-11-16: o perfil Pokémon classifica pela VENDA REALIZADA
-    # (classification_source: ebay_sold) — referência de venda PINADA (n=3, GREEN
+    # (classification_source: ebay_sold) — referência de venda PINADA (n=5, GREEN
     # robusto); o us_reference acima vira só informativo (Ref. TCG).
     (tmp_path / "data" / "sold_reference.json").write_text(
-        json.dumps({"captured_at": captured_at, "min_sales_for_green": 2, "entries": {SKU_ID: {
-            "usd": us_price, "n": 3, "status": "ok", "thin": False, "last_sold": "2026-11-10",
+        json.dumps({"captured_at": captured_at, "min_sales_for_green": 5, "entries": {SKU_ID: {
+            "usd": us_price, "n": 5, "status": "ok", "thin": False, "last_sold": "2026-11-10",
             "url": "https://www.ebay.com/itm/111111111111"}}}), encoding="utf-8")
     listings = [{"id": "GOOD", "title": TITLE, "price_brl": 500.0, "seller": "v", "url": "u"}]
     mock = tmp_path / "listings.json"

@@ -237,7 +237,8 @@ Erros recorrentes (3 famílias — detalhe no manual):
   para o Pokémon (One Piece segue `tcg`). Referência = mediana de 90 dias das
   vendas do produto em inglês no eBay US (`build_sold_reference.py` →
   `data/sold_reference.json`; store `data/history/ebay_sold.jsonl`, coleta da
-  página de vendidos no Chrome logado). Amostra fina (n < 2) e fallback no menor
+  página de vendidos no Chrome logado). Amostra fina (menos de 5 vendas
+  avulsas, `min_sales_for_green`, operador 2026-12-22; lote não conta) e fallback no menor
   anúncio ativo (marcado) nunca são GREEN (YELLOW); sem nada = RED
   `sem_referencia_us`; o freshness guard vale igual. TCGplayer vira informativo
   (`Ref. TCG`, `Margem vs TCG %`). Entrega: `[oferta] · [eBay vendido] · [TCG]`

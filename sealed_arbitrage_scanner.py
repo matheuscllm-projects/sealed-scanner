@@ -1089,7 +1089,9 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
     ref_data = {
         "captured_at": (sold or {}).get("captured_at") or bin_data.get("captured_at") or "",
         "entries": entries,
-        "min_sales_for_green": int((sold or {}).get("min_sales_for_green") or c.get("min_sales_for_green") or 2),
+        # O config manda: arquivo gerado com um mínimo menor não afrouxa a regra de hoje.
+        "min_sales_for_green": max(int((sold or {}).get("min_sales_for_green") or 0),
+                                   int(c["min_sales_for_green"])),
         "_missing_sold": sold is None,
     }
     prices = {sid: e["usd"] for sid, e in entries.items()}
@@ -1349,14 +1351,16 @@ ACTION_REF_PEDIDA = "Conferir vendas recentes do produto no eBay antes de compra
 def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict) -> dict:
     """Modo `ebay_sold`: GREEN só com VENDA REALIZADA e amostra suficiente.
       - referência de fallback no BIN ativo (pedida) -> YELLOW review_required;
-      - venda realizada com n < min_sales_for_green -> YELLOW review_required.
+      - vendas avulsas (lote não conta) < min_sales_for_green -> YELLOW review_required.
     RED/YELLOW e a margem oficial ficam intocados (é confiança, não preço — mesmo
     padrão do freshness guard). No-op fora do modo ebay_sold. Retorna contadores."""
     stats = {"bin_fallback": 0, "amostra_fina": 0}
     if classification_reference_source(config) != "ebay_sold":
         return stats
     entries = (ref_data or {}).get("entries") or {}
-    min_n = int((ref_data or {}).get("min_sales_for_green") or 2)
+    from lib.sold_reference import sold_ref_cfg
+    min_n = int((ref_data or {}).get("min_sales_for_green")
+                or sold_ref_cfg(config)["min_sales_for_green"])
     for row in rows:
         if not row.sku_id or row.deal_confidence != "GREEN":
             continue
@@ -1364,18 +1368,17 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
         if not e or e.get("status") != "ok":
             continue
         kind = e.get("ref_kind") or ""
+        n_unit = int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0)
         if kind == REF_KIND_BIN_FALLBACK:
             row.deal_confidence = "YELLOW"
             row.bucket = "review_required"
             row.main_risk = RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0))
             row.recommended_action = ACTION_REF_PEDIDA
             stats["bin_fallback"] += 1
-        elif kind == REF_KIND_SOLD and (e.get("thin") or int(e.get("sold_n") or 0) < min_n):
+        elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
             row.deal_confidence = "YELLOW"
             row.bucket = "review_required"
-            row.main_risk = RISK_AMOSTRA_FINA.format(
-                n=int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0),
-                min_n=min_n)
+            row.main_risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
             row.recommended_action = ACTION_AMOSTRA_FINA
             stats["amostra_fina"] += 1
     return stats

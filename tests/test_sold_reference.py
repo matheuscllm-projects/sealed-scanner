@@ -99,7 +99,7 @@ def _agg(records, cfg=None):
 def test_mediana_n_e_link_da_venda_mais_recente():
     ref = _agg([_rec("100000001", 100, 30), _rec("100000002", 120, 2), _rec("100000003", 200, 10)])
     e = ref["entries"]["ssp-booster-box-en"]
-    assert e["usd"] == 120.0 and e["n"] == 3 and not e["thin"]
+    assert e["usd"] == 120.0 and e["n"] == 3 and e["thin"] is True   # 3 vendas < 5
     assert e["usd_min"] == 100 and e["usd_max"] == 200
     assert e["url"] == "https://www.ebay.com/itm/100000002"
 

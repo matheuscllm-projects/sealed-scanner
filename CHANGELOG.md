@@ -3,6 +3,13 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-22 — verde exige 5 vendas no eBay
+
+Decisão do operador: `sold_reference.min_sales_for_green` passa de 2 para 5 vendas avulsas em
+90 dias (lote não conta). Com menos, a oferta boa sai YELLOW, com o número de vendas no aviso.
+O config manda: `sold_reference.json` gerado com o mínimo antigo não afrouxa a regra. One
+Piece não classifica por venda, então não muda.
+
 ## 2026-12-22 — revisão geral: margem sobre a venda e fim das perdas em silêncio
 
 **Margem (regra da frota).** `Margem venda = (referência − compra) / referência` decide o

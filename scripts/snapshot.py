@@ -708,6 +708,7 @@ def main() -> None:
     ref_name = "eBay" if ebay_is_ref else "TCG"
     if sold_is_ref:
         ref_name = "venda eBay"
+    min_n = meta.get("min_sales_for_green") or 2      # run de antes de 2026-12-22 usava 2
 
     OUT_DIR.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
@@ -972,7 +973,7 @@ def main() -> None:
     lines.append(f"- **Ref. Nacional (R$)** = preço da oferta de REFERÊNCIA = a unidade mais barata que tem referência {ref_name} (a mesma oferta que dá a margem e o link da linha — nunca cruzamos preço de um anúncio com referência de outro). A `mediana BR` no detalhamento dá o contexto de mercado nacional; a escada mostra unidades ainda mais baratas que eventualmente estejam sem referência.")
     if sold_is_ref:
         lines.append("- **Venda eBay (R$)** = MEDIANA das vendas REALIZADAS do produto em inglês no eBay US nos últimos 90 dias (só vendas nos EUA, lote normalizado por unidade, sem frete), em R$ ao câmbio do scan — a **referência única de classificação** deste perfil (operador 2026-11-16: \"preço no TCGplayer não é referência de venda, eBay vende muito barato\"). O valor é linkado à venda mais recente.")
-        lines.append("- **Nº vendas** = quantas vendas entraram na mediana. Amostra fina (n < 2) nunca é GREEN. `0 · pedida` = SEM venda no período: a referência é o menor anúncio ATIVO (pedida, não venda) — marcado, nunca GREEN. SKU sem venda e sem anúncio fica RED sem referência.")
+        lines.append(f"- **Nº vendas** = quantas vendas entraram na mediana. Menos de {min_n} vendas avulsas (lote não conta) = amostra fina, nunca GREEN. `0 · pedida` = SEM venda no período: a referência é o menor anúncio ATIVO (pedida, não venda) — marcado, nunca GREEN. SKU sem venda e sem anúncio fica RED sem referência.")
         lines.append("- **Ref. TCG (R$)** e **Margem vs TCG %** = TCGplayer Market (US$→R$), coluna INFORMATIVA para validar o preço: nunca classifica.")
     elif ebay_is_ref:
         lines.append("- **Ref. eBay (R$)** = menor anúncio ATIVO no eBay US (Buy It Now, item nos EUA; PEDIDA, não venda realizada; sem frete), convertido pra R$ pelo câmbio do scan — a **referência única de classificação** deste perfil (operador 2026-08-15). SKU sem anúncio plausível fica sem referência → RED.")
@@ -993,7 +994,7 @@ def main() -> None:
     lines.append(f"- **Δ R$/unid** = Ref. {ref_name} R$ − Ref. Nacional R$, em reais por unidade do produto.")
     lines.append("- **⚠️** = produto com alguma oferta que precisa de conferência manual (match ambíguo YELLOW ou margem/variante suspeita) — o motivo está listado acima.")
     if sold_is_ref:
-        lines.append("- **GREEN** = margem venda ≥ 30% vs a VENDA realizada (n ≥ 2, referência do dia) · **YELLOW** = match ambíguo, amostra fina (n < 2), fallback no anúncio ativo ou referência defasada · **RED** = < 30%, margem anômala (≥ 66,7% da venda = ROI de 200%), sem match, sem referência ou preço inválido. (Selado NÃO tem piso de preço.)")
+        lines.append(f"- **GREEN** = margem venda ≥ 30% vs a VENDA realizada (pelo menos {min_n} vendas avulsas, referência do dia) · **YELLOW** = match ambíguo, amostra fina (menos de {min_n} vendas), fallback no anúncio ativo ou referência defasada · **RED** = < 30%, margem anômala (≥ 66,7% da venda = ROI de 200%), sem match, sem referência ou preço inválido. (Selado NÃO tem piso de preço.)")
     else:
         lines.append("- **GREEN** = margem venda ≥ 30% · **YELLOW** = match ambíguo (1 anúncio casa com 2+ SKUs) · **RED** = < 30%, sem match, sem referência US ou preço inválido. (Selado NÃO tem piso de preço — o piso R$50 vale só para cartas avulsas.)")
     lines.append("- Sem recomendação de compra — o operador decide capital.")

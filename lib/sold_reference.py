@@ -21,7 +21,7 @@ Regras:
     mais recente (o link clicável da entrega) acompanham;
   - só venda nos EUA conta (`require_us`, default True — mesmo escopo do menor
     BIN, item nos EUA); SKU só com venda fora dos EUA fica SEM venda;
-  - `thin` = vendas AVULSAS < `min_sales_for_green` (default 2) — lote entra na
+  - `thin` = vendas AVULSAS < `min_sales_for_green` (default 5; era 2 até 2026-12-22) — lote entra na
     mediana (por unidade) mas não conta para o mínimo: em 2026-11-16 um lote mais
     uma venda de outro produto fecharam "2 vendas" e deram um GREEN falso;
   - SKU sem nenhuma venda = ausente do arquivo (nunca 0, nunca preço inventado).
@@ -84,7 +84,7 @@ SOURCE_STORE = "store"
 
 DEFAULTS = {
     "window_days": 90,
-    "min_sales_for_green": 2,
+    "min_sales_for_green": 5,
     "fallback_to_active_bin": True,
     # True: venda fora dos EUA / local desconhecido NÃO entra na mediana; SKU só com
     # essas fica SEM venda (`skipped_non_us_only`). False = fallback `non_us_fallback`.
