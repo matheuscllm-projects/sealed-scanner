@@ -76,11 +76,14 @@ def test_dict_do_yaml_e_objeto_leem_os_mesmos_termos(registry):
 
 
 # ── venda realizada: lote e coleta parcial ──────────────────────────────────
+MIN_2 = {"sold_reference": {"min_sales_for_green": 2}}
+
+
 def test_lote_entra_na_mediana_mas_nao_fecha_o_minimo_de_vendas():
-    e = _agg([_rec("100000001", 100), _rec("100000002", 220, 1, is_lot=True, units_in_lot=2)])
+    e = _agg([_rec("100000001", 100), _rec("100000002", 220, 1, is_lot=True, units_in_lot=2)], MIN_2)
     e = e["entries"]["ssp-booster-box-en"]
     assert e["n"] == 2 and e["n_unit"] == 1 and e["thin"] is True
-    e = _agg([_rec("100000001", 100), _rec("100000002", 110)])["entries"]["ssp-booster-box-en"]
+    e = _agg([_rec("100000001", 100), _rec("100000002", 110)], MIN_2)["entries"]["ssp-booster-box-en"]
     assert e["n_unit"] == 2 and e["thin"] is False
 
 
