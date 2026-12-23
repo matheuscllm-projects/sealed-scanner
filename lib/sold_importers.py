@@ -109,12 +109,12 @@ def _included_content(low: str, counted: str) -> bool:
     holder = _TIN_HOLDER_RE if m.group(0).startswith("tin") else _ANY_HOLDER_RE
     return bool(holder.search(low))
 # Caixa/saco com N pacotes vendida como se fosse 1: "Sleeved Booster Packs 24ct Box",
-# "24 Booster Packs", "Mini Booster Pack Bag 50". Só em título de PACOTE, sem recipiente
+# "24 Booster Packs", "24 Sleeved Boosters", "Mini Booster Pack Bag 50". Só em título de PACOTE, sem recipiente
 # que explique a contagem ("Booster Box 36ct" descreve a caixa).
 _BULK_PACK_RE = re.compile(
     r"\b\d{1,3}\s*-?\s*(?:ct|count)\b|\b(?:box|bag|carton)\s+of\s+\d{1,3}\b|\bbag\s+\d{1,3}\b"
-    r"|\b" + _NUM + r"\s+(?:sleeved\s+)?booster\s+packs\b")
-_PACK_TITLE_RE = re.compile(r"\b(?:booster|mini|sleeved)\s+packs?\b")
+    r"|\b" + _NUM + r"\s+(?:(?:sleeved\s+)?booster\s+packs|sleeved\s+boosters)\b")
+_PACK_TITLE_RE = re.compile(r"\b(?:(?:booster|mini|sleeved)\s+packs?|sleeved\s+boosters)\b")
 _PACK_HOLDER_RE = re.compile(r"\b(?:booster\s+box|booster\s+bundle|etb|elite|blister|tin|collection|build)\b")
 _CARTON_RE = re.compile(r"\bcarton\b")
 _NOMINAL_PACK_COUNTS = frozenset({3, 4, 5, 6, 9, 10, 12, 18, 24, 36})

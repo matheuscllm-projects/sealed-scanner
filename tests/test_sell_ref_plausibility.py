@@ -14,7 +14,7 @@ Invariantes travados:
         (padrão margem_anomala: auditável, nunca YELLOW);
       * margem vs TCG >= min_total -> continua GREEN (o deal sobrevive à
         referência conservadora), com nota no main_risk;
-  - FP-safe: nunca cria deal, nunca toca YELLOW/RED nem linha sem match HIGH;
+  - FP-safe: nunca cria deal, nunca muda a cor de YELLOW/RED (YELLOW só ganha o aviso) nem linha sem match HIGH;
   - SKU sem preço TCG ou arquivo TCG ausente = no-op honesto (nunca inventa
     preço, nunca crash) — contado nas stats.
 """
@@ -100,8 +100,8 @@ def test_ratio_dentro_do_limite_nao_toca_na_linha():
     assert stats["downgraded"] == 0
 
 
-# ── FP-safe: nunca cria deal, nunca toca YELLOW/RED/sem-HIGH ─────────────────
-def test_yellow_red_e_sem_match_ficam_intactos():
+# ── FP-safe: nunca cria deal, nunca recolore YELLOW/RED/sem-HIGH ─────────────────
+def test_yellow_red_e_sem_match_nao_mudam_de_cor():
     yellow = _green_row()
     yellow.deal_confidence, yellow.bucket = "YELLOW", "review_required"
     red = _green_row()
@@ -193,7 +193,7 @@ def test_fronteira_pedida_exatamente_no_ratio_nao_toca():
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 52.0}, _config_ebay())
     assert row.deal_confidence == "GREEN"
     assert row.main_risk == "risco X"
-    assert stats == {"checked": 1, "downgraded": 0, "kept_with_note": 0, "sem_tcg": 0}
+    assert stats == {"checked": 1, "downgraded": 0, "kept_with_note": 0, "yellow_avisados": 0, "sem_tcg": 0}
 
 
 def test_fronteira_margem_tcg_exatamente_no_minimo_segue_green():

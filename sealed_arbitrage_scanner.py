@@ -166,19 +166,21 @@ _SINGLE_CARD_TOKENS = (
 )
 # "SVP <n>" = Scarlet & Violet Promo: numeração de carta promo avulsa, nunca selado.
 _PROMO_SINGLE_RE = re.compile(r"\bsvp\s*\d+\b")
+# Só a carta que veio na caixa: "Mega Latias ex Box Jumbo Card Only" casava a caixa lacrada.
+_CARD_ONLY_RE = re.compile(r"\b(?:cards?|jumbo|promo) only\b")
 
 
 def looks_like_single_card(title: str) -> bool:
     """True se o título tem sinal forte de carta avulsa (single), fora do escopo.
 
     Cobre: 'single card' (EN), 'carta avulsa/única' (PT), código de promo
-    'SVP 173', e numeração de carta 'NNN/NNN' (CARD_NUMBER_RE). Viés conservador
+    'SVP 173', só a carta da caixa ('Jumbo Card Only') e numeração 'NNN/NNN' (CARD_NUMBER_RE). Viés conservador
     de scanner de COMPRA: na dúvida, rejeitar (falso-negativo = perde 1 deal;
     falso-positivo = deal fantasma que custa tempo/risco ao operador)."""
     norm = normalize(title)
     if any(tok in norm for tok in _SINGLE_CARD_TOKENS):
         return True
-    if _PROMO_SINGLE_RE.search(norm):
+    if _PROMO_SINGLE_RE.search(norm) or _CARD_ONLY_RE.search(norm):
         return True
     if CARD_NUMBER_RE.search(title):  # 'NNN/NNN' — a barra some na normalização
         return True
@@ -1143,7 +1145,9 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
             "usd": float(e["usd"]), "url": e.get("url") or "", "status": "ok",
             "ref_kind": REF_KIND_SOLD, "sold_n": int(e.get("n") or 0),
             "last_sold": e.get("last_sold") or "", "thin": bool(e.get("thin")),
-            "n_unit": e.get("n_unit"),
+            # Arquivo anterior a 2026-12-22 não tem n_unit: `n` inclui venda em lote.
+            "n_unit": (e["n_unit"] if e.get("n_unit") is not None
+                       else int(e.get("n") or 0) - int(e.get("from_lot_n") or 0)),
         }
     if c.get("fallback_to_active_bin", True):
         for sid, b in (bin_data.get("entries") or {}).items():
@@ -1240,9 +1244,11 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
       - margem vs TCG < min_total  -> GREEN vira RED `ref_venda_descolada_tcg`
         (padrão margem_anomala: RED auditável, nunca YELLOW — invariante);
       - margem vs TCG >= min_total -> GREEN fica (o deal sobrevive mesmo pela
-        referência conservadora), com nota anexada ao main_risk.
+        referência conservadora), com nota anexada ao main_risk;
+      - YELLOW continua YELLOW (já é conferência manual), com o mesmo aviso
+        anexado ao main_risk: a margem mostrada pode ser miragem.
 
-    FP-safe: nunca cria deal, nunca toca YELLOW/RED nem linha sem match HIGH;
+    FP-safe: nunca cria deal, nunca muda a cor de YELLOW/RED nem toca linha sem match HIGH;
     SKU sem preço TCG fica intacto (contado em `sem_tcg` — nunca inventamos
     preço). Roda ANTES do apply_freshness_downgrade (que só toca GREEN, então
     o RED daqui prevalece). Muta `rows` in-place; retorna stats ou None se o
@@ -1256,9 +1262,9 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
         return None
     max_ratio = float(max_ratio)
     min_total = config["deal_criteria"]["min_total_margin_pct"]
-    stats = {"checked": 0, "downgraded": 0, "kept_with_note": 0, "sem_tcg": 0}
+    stats = {"checked": 0, "downgraded": 0, "kept_with_note": 0, "yellow_avisados": 0, "sem_tcg": 0}
     for row in rows:
-        if (row.deal_confidence != "GREEN" or row.match_confidence != "HIGH"
+        if (row.deal_confidence not in ("GREEN", "YELLOW") or row.match_confidence != "HIGH"
                 or not row.sku_id or not row.us_price_usd):
             continue
         tcg_usd = tcg_prices.get(row.sku_id)
@@ -1277,19 +1283,24 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
                 f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo."
             )
         else:
-            stats["downgraded"] += 1
-            row.deal_confidence = "RED"
-            row.bucket = "rejected"
-            row.reject_reason = "ref_venda_descolada_tcg"
-            row.main_risk = (
+            risk = (
                 f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG "
                 f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x — pedida órfã que não "
                 f"acompanhou queda de preço?) e a margem vs TCG ({margin_vs_tcg:.1%}) "
                 f"não atinge o mínimo de {min_total:.0%}. Margem oficial provável miragem."
             )
-            row.recommended_action = (
-                "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
-            )
+            action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
+            if row.deal_confidence == "YELLOW":
+                stats["yellow_avisados"] += 1
+                row.main_risk = f"{row.main_risk} | {risk}"
+                row.recommended_action = f"{row.recommended_action} | {action}"
+                continue
+            stats["downgraded"] += 1
+            row.deal_confidence = "RED"
+            row.bucket = "rejected"
+            row.reject_reason = "ref_venda_descolada_tcg"
+            row.main_risk = risk
+            row.recommended_action = action
     return stats
 
 
@@ -1324,8 +1335,8 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) ->
         return None
     age_txt = "?" if us_age is None else str(us_age)
     print(f"  [guard] plausibilidade pedida eBay vs TCG (ref {age_txt}d): "
-          f"{stats['checked']} GREEN checados · "
-          f"{stats['downgraded']} descolados -> RED · {stats['kept_with_note']} mantidos c/ nota · "
+          f"{stats['checked']} GREEN/YELLOW checados · "
+          f"{stats['downgraded']} descolados -> RED · {stats['yellow_avisados']} YELLOW avisados · {stats['kept_with_note']} mantidos c/ nota · "
           f"{stats['sem_tcg']} sem preço TCG")
     return stats
 

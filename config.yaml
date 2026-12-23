@@ -49,7 +49,8 @@ deal_criteria:
   review_above_margin_pct: 0.6666666666666666   # >= 66,7% da venda -> RED (margem_anomala)
   # Plausibilidade da venda vs TCG (modo ebay_sold): mediana de venda > 1,5x a ref TCG
   # e margem vs TCG abaixo do mínimo -> GREEN vira RED `ref_venda_descolada_tcg`;
-  # se a margem vs TCG ainda passa, fica GREEN com nota. Mesmo guard do perfil OP.
+  # se a margem vs TCG ainda passa, fica GREEN com nota. YELLOW descolado
+  # continua YELLOW, com o aviso no risco. Mesmo guard do perfil OP.
   max_sell_ref_vs_tcg_ratio: 1.5
   # Validade da referência US (dias). Acima disso, GREEN é rebaixado p/ YELLOW
   # (revisão manual) — referência velha pode inflar margem em GREEN falso.

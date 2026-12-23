@@ -3,6 +3,18 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-23 — quatro erros de preço
+
+- **Caixa de pacotes contada como um pacote.** "24 Sleeved Boosters" agora é lote, como
+  "24 Sleeved Booster Packs" já era, e não entra no preço de venda de 1 pacote.
+- **Só a carta da caixa.** "Mega Latias ex Box Jumbo Card Only" não casa mais com a caixa
+  lacrada: sai RED `nao_e_selado`.
+- **Referência descolada em YELLOW.** Venda acima de 1,5x o TCGplayer agora também avisa na
+  linha YELLOW. Ela continua YELLOW, e o risco diz que a margem pode ser miragem.
+- **Lote em referência antiga.** Arquivo de vendas gerado antes de 2026-12-22 contava lote como
+  venda avulsa e podia fechar as 5 vendas do verde. Agora o lote é descontado; se faltar, sai
+  YELLOW.
+
 ## 2026-12-22 — travas de título e alarme de lançamento novo
 
 **Travas de título.** Meia caixa, relacrado/reembalado e réplica não casam mais com o produto
