@@ -1,13 +1,17 @@
 """Erros de preço confirmados em 2026-12-23: contagem de "24 Sleeved Boosters", carta jumbo
 avulsa na compra, referência descolada em linha YELLOW e lote contado em arquivo antigo."""
+import csv
 import sys
 from pathlib import Path
 
+import openpyxl
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "scripts")]
+import build_delivery_xlsx  # noqa: E402
+import build_ebay_reference as BE  # noqa: E402
 import sealed_arbitrage_scanner as S  # noqa: E402
 from lib import sold_importers as SI  # noqa: E402
 from test_minimo_5_vendas import _cor  # noqa: E402
@@ -142,12 +146,12 @@ def test_yellow_com_referencia_descolada_ganha_o_aviso():
     assert stats["yellow_avisados"] == 1 and stats["downgraded"] == 0
 
 
-def _todas_as_guardas(tmp_path, *, sold=None, ebay=None, title=TITLE, max_age=1, source="ebay_sold"):
+def _todas_as_guardas(tmp_path, *, sold=None, ebay=None, title=TITLE, max_age=1, source="ebay_sold", tcg=100.0):
     """classify + guardas na ordem de run(): venda US$ 160, TCG US$ 100, compra R$ 300 (62,5%)."""
     cfg = _config(classification_source=source)
     cfg["deal_criteria"].update(max_sell_ref_vs_tcg_ratio=1.5, max_reference_age_days=max_age)
     cfg["sold_reference"]["min_sales_for_green"] = 5
-    _write(tmp_path, sold=sold, ebay=ebay, us={"captured_at": _now_iso(), "prices": {SKU: 100.0}})
+    _write(tmp_path, sold=sold, ebay=ebay, us={"captured_at": _now_iso(), "prices": {SKU: tcg}})
     ref, prices = S.load_classification_reference(cfg, tmp_path)
     row = S.ScanRow(listing_id="L1", title_br=title, source="liga", seller="x",
                     url="https://liga/x", price_brl=300.0)
@@ -234,10 +238,12 @@ def test_risco_do_grupo_com_verde_de_referencia_mostra_a_nota_dela():
     assert r == "Venda realizada descolada · Título fala em caixa amassada"
 
 
-def test_yellow_com_referencia_coerente_fica_igual():
-    row = _yellow(price_brl=208.0, ebay_usd=50.0)
-    S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 38.01}, _config_ebay())
-    assert (row.main_risk, row.recommended_action) == ("risco X", "ação Y")
+def test_yellow_com_referencia_coerente_fica_igual(tmp_path):
+    """YELLOW de verdade (dúvida do título, 62,5% de margem) e venda a 1,33x o TCG: sem aviso."""
+    row, antes = _todas_as_guardas(tmp_path, sold=_venda(6), title=TITLE + " caixa amassada", tcg=120.0)
+    assert (antes, row.deal_confidence, row.bucket) == ("YELLOW", "YELLOW", "review_required")
+    assert row.total_margin_pct == pytest.approx(0.625)
+    assert "amassada" in row.main_risk and "descolada" not in row.main_risk
 
 
 # ── 4. Arquivo de referência antigo (sem n_unit): lote não conta como venda avulsa ───
@@ -254,3 +260,173 @@ def test_arquivo_antigo_desconta_os_lotes(tmp_path):
 ])
 def test_cinco_avulsas_seguem_verdes(tmp_path, extra):
     assert _cor(tmp_path, _sold(200.0, 6, **extra)).deal_confidence == "GREEN"
+
+
+# ── 5. Uma regra só para LOTE, na venda e na compra ──────────────────────────────────
+VARIOS_PACOTES = [
+    "Journey Together-24 Sleeved Booster Packs",
+    "Journey Together -24 Sleeved Boosters",
+    "Journey Together 24-Sleeved Booster Packs",
+    "24-Sleeved Booster Packs Journey Together",
+    "Journey Together Sleeved Booster 24-Packs",
+    "Journey Together Sleeved Boosters 24",
+    "Journey Together Sleeved Boosters - 24",
+    "Journey Together Sleeved Booster Packs (24)",
+    "(24) Journey Together Sleeved Booster Packs",
+    "Journey Together Sleeved Boosters - 24 Pack Blister",
+    "Journey Together Sleeved Boosters - 24 Pack Set",
+    "Journey Together 24 Factory Sealed Sleeved Booster Packs",
+    "Journey Together SV9 24 Sleeved Booster Packs",
+    "SV 24 Sleeved Boosters Journey Together",
+    "2x Journey Together 24 Sleeved Boosters",
+    "Journey Together 24 Sleeved Boosters x2",
+    "Lot of 2 Journey Together 24 Sleeved Booster Packs",
+    "Pair of Journey Together 24 Sleeved Boosters",
+    "2x Journey Together Sleeved Boosters 24ct",
+    "Journey Together Sleeved Boosters qty 24",
+    "2x 24 Journey Together Sleeved Booster Packs",
+    "Journey Together Sleeved Booster Pack - 24 (x2)",
+    "Journey Together Sleeved Boosters (two)",
+]
+
+
+@pytest.mark.parametrize("title", VARIOS_PACOTES)
+def test_venda_com_varios_pacotes_e_lote_sem_unidade(title):
+    assert SI.detect_lot(title) == (True, None)
+
+
+@pytest.mark.parametrize("title", VARIOS_PACOTES + [
+    "Journey Together Sleeved Booster Pack 6x",
+    "2x Journey Together Sleeved Booster Pack",
+])
+def test_compra_com_varios_pacotes_vai_para_conferir(title):
+    row = _classifica(title, 20.0, {"jtg-blister-1pack": 8.0})
+    assert (row.deal_confidence, row.bucket) == ("YELLOW", "review_required")
+    assert not row.sku_id and row.us_price_usd is None
+
+
+@pytest.mark.parametrize("title,lote", [
+    ("2x Journey Together Sleeved Booster Pack", (True, 2)),
+    ("Lot of 24 Journey Together Sleeved Booster Packs", (True, 24)),
+    ("Journey Together 4 Sleeved Booster Packs Art Set", (True, 4)),
+    ("2x Journey Together 3 Pack Blister", (True, 2)),       # o 3 é o conteúdo do blister
+    ("2x Journey Together Booster Box 36 Packs", (True, 2)),
+    ("One Piece OP-10 Booster Packs", (False, None)),
+    ("Journey Together SV-09 Sleeved Booster Packs", (False, None)),
+    ("Journey Together SV9 Sleeved Boosters", (False, None)),
+    ("Journey Together 3-Pack Blister", (False, None)),
+    ("Journey Together Sleeved Booster Pack 10 Cards", (False, None)),
+    ("Journey Together Sleeved Boosters 2025", (False, None)),
+    ("Pokemon 151 Sleeved Booster Packs", (False, None)),
+])
+def test_unidade_legivel_e_numero_que_nao_e_quantidade(title, lote):
+    assert SI.detect_lot(title) == lote
+
+
+@pytest.mark.parametrize("title", [
+    "Journey Together Sleeved Booster Pack em 6x",
+    "Journey Together Sleeved Booster Pack em até 6x",
+    "Journey Together Sleeved Booster Pack parcelado em 6x",
+    "Journey Together Sleeved Booster Pack até 12x no cartão",
+    "Journey Together Sleeved Booster Pack SV-09",
+])
+def test_parcela_e_codigo_do_set_nao_sao_lote_na_compra(title):
+    row = _classifica(title, 20.0, {"jtg-blister-1pack": 8.0})
+    assert (row.deal_confidence, row.sku_id) == ("GREEN", "jtg-blister-1pack")
+
+
+# ── 6. Uma regra só para SÓ A CARTA: compra, venda e anúncio ativo ───────────────────
+REG = S.build_registry(RAW)
+FOREIGN = SI.build_foreign_signals(REG)
+
+
+def _na_venda(title):
+    return SI.match_records_to_skus([{"title": title}], REG)[0].get("sku_id")
+
+
+def _no_anuncio(title):
+    return [k.id for k in REG if BE.title_passes_gate(title, k, FOREIGN[k.id]["terms"])]
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box Only Jumbo Card",
+    "Mega Latias ex Box Only Promo Card",
+    "Mega Latias ex Box Promo Card Only",
+    "Mega Latias ex Box - Only 1 Jumbo Card",
+    "Only the Jumbo Card from Mega Latias ex Box",
+    "Just the Promo Cards from Mega Latias ex Box",
+    "Mega Latias ex Box Jumbo-Card Only",
+    "Mega Latias ex Box Cards Only",
+    "Mega Latias ex Box Only Jumbo Card, Factory Sealed",
+    "Mega Latias ex Box só a carta jumbo",
+    "Mega Latias ex Box somente carta promo",
+    "Mega Latias ex Box Oversized Card Only",
+    "Mega Latias ex Box ONLY-Jumbo Card",
+    "Mega Latias ex Box Only Mega Latias Card",
+])
+def test_so_a_carta_barra_na_compra_na_venda_e_no_anuncio(title):
+    row = _classifica(title)
+    assert (row.deal_confidence, row.reject_reason) == ("RED", "nao_e_selado")
+    assert not row.sku_id and not row.us_price_usd
+    assert not _na_venda(title) and _no_anuncio(title) == []
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box",
+    "Mega Latias ex Box Factory Sealed with Jumbo Card - Only 1 Box Left",
+    "Mega Latias ex Box with Jumbo Card, Only 2 Boxes Remaining",
+    "Mega Latias ex Box with Jumbo Card - Only 1 Left",
+    "Mega Latias ex Box Only 1 Box Left with Promo Card",
+    "Only 3 Left! Mega Latias ex Box with Jumbo Card",
+    "Mega Latias ex Box English Only Promo Card",
+    "Mega Latias ex Box English Cards Only",
+])
+def test_caixa_com_estoque_ou_idioma_passa_nos_tres(title):
+    row = _classifica(title)
+    assert (row.sku_id, row.us_price_usd) == ("mega-latias-box", 40.0)
+    assert _na_venda(title) == "mega-latias-box" and _no_anuncio(title) == ["mega-latias-box"]
+
+
+# ── 7. Item sem preço não some da entrega, em nenhum dos dois formatos ───────────────
+def _csv(path, linhas):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(dict.fromkeys(k for r in linhas for k in r)), restval="")
+        w.writeheader()
+        w.writerows(linhas)
+
+
+def test_modo_antigo_mantem_o_item_sem_preco(tmp_path):
+    com = {"ID Anúncio": "A", "Produto (canônico)": "Caixa", "Preço BR (R$)": "300", "Preço US (R$)": "800",
+           "Margem venda %": "62.5"}
+    sem = {"ID Anúncio": "B", "Produto (canônico)": "Pacote", "Preço BR (R$)": "20", "Preço US (R$)": ""}
+    _csv(tmp_path / "s1" / "review_required.csv", [sem, com])
+    _csv(tmp_path / "s1" / "rejected.csv", [dict(sem, **{"ID Anúncio": "C", "Motivo de rejeição": "nao_e_selado"})])
+    rows = snapshot.collect_rows_legacy(results_root=tmp_path)
+    assert [(r["ID Anúncio"], r["_total"]) for r in rows] == [("A", 62.5), ("B", None)]
+
+
+def test_planilha_de_entrega_mostra_o_risco(tmp_path, monkeypatch):
+    _csv(tmp_path / "unified_deals.csv", [
+        {"Confiança do deal": "YELLOW", "Fonte": "liga", "Produto (canônico)": "Pacote", "Preço BR (R$)": "20",
+         "Preço US (R$)": "", "Risco principal": "Título fala em vários pacotes", "URL": "https://liga/x"}])
+    out = tmp_path / "out.xlsx"
+    monkeypatch.setattr(sys, "argv", ["x", str(tmp_path), str(out)])
+    build_delivery_xlsx.main()
+    cab, linha = openpyxl.load_workbook(out)["Deals (GREEN+YELLOW)"].iter_rows(values_only=True)
+    assert dict(zip(cab, linha))["Risco"] == "Título fala em vários pacotes"
+    assert dict(zip(cab, linha))["URL"] == "https://liga/x"
+
+
+# ── 8. "Pedida órfã" só para anúncio ativo ───────────────────────────────────────────
+@pytest.mark.parametrize("cor", ["YELLOW", "GREEN"])
+@pytest.mark.parametrize("refs,orfa", [
+    ({"sold": _venda(6)}, False),
+    ({"sold": SEM_VENDA, "ebay": _bin(160.0)}, True),
+    ({"ebay": _bin(160.0), "source": "ebay"}, True),
+], ids=["venda", "fallback", "modo_ebay"])
+def test_pedida_orfa_so_para_anuncio(tmp_path, cor, refs, orfa):
+    titulo = TITLE + (" caixa amassada" if cor == "YELLOW" else "")
+    row, antes = _todas_as_guardas(tmp_path, title=titulo, tcg=70.0, **refs)
+    assert antes == cor and "não atinge o mínimo" in row.main_risk
+    assert ("pedida órfã" in row.main_risk) == orfa

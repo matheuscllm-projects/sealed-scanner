@@ -36,6 +36,7 @@ COLS = [
     # Margem líquida REMOVIDA (operador 2026-06-02): sem saber frete real +
     # tamanho do lote por remessa, o líquido é um número fabricado. Não exibir.
     ("Confiança do match", "Match"),
+    ("Risco principal", "Risco"),           # por que conferir: item sem preço depende deste texto
     ("URL", "URL"),
 ]
 FILLS = {
@@ -82,7 +83,7 @@ def main() -> None:
             for c in ws[ws.max_row]:
                 c.fill = fill
     for i, (_, lbl) in enumerate(COLS, 1):
-        ws.column_dimensions[get_column_letter(i)].width = max(10, min(44, len(lbl) + 4))
+        ws.column_dimensions[get_column_letter(i)].width = 60 if lbl == "Risco" else max(10, min(44, len(lbl) + 4))
     ws.freeze_panes = "A2"
 
     green = sum(1 for r in sel if r["Confiança do deal"] == "GREEN")

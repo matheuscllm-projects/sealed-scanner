@@ -28,6 +28,19 @@ Ajustes depois da revisão:
   diz "anúncio ativo" quando a referência não é uma venda. A entrega mostra primeiro o aviso da
   oferta de referência e mantém os demais avisos diferentes do grupo.
 
+Segunda revisão:
+
+- **Uma regra só para lote.** Venda, anúncio ativo e compra leem a quantidade do mesmo jeito, com o
+  número antes ou depois do nome, com hífen ou entre parênteses. "2x ... 24 Sleeved Boosters" é lote
+  sem quantidade conhecida, não 2 unidades. Parcela ("em até 6x"), estoque ("2 left") e código de
+  coleção ("SV-09") não contam.
+- **Uma regra só para "só a carta".** Compra, venda e anúncio ativo recusam "Only Jumbo Card",
+  "Promo Card Only" e variações. "Only 1 Box Left" e "English Only" continuam sendo a caixa.
+- **Entrega.** O item sem preço também aparece no formato antigo, e a planilha ganhou a coluna
+  "Risco", que explica por que conferir.
+- **Aviso de referência descolada.** Só fala em "pedida órfã" quando a referência é um anúncio
+  ativo, nunca quando é uma venda.
+
 ## 2026-12-22 — travas de título e alarme de lançamento novo
 
 **Travas de título.** Meia caixa, relacrado/reembalado e réplica não casam mais com o produto

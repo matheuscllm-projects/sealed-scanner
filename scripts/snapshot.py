@@ -236,10 +236,10 @@ def collect_rows_legacy(latest_only: bool = False,
                 for r in csv.DictReader(fh):
                     r["_bucket"] = fn.replace(".csv", "")
                     r["_total"] = _row_margin(r)
-                    if r["_total"] is None:
+                    if r["_total"] is None and not _is_unpriced_product(r):
                         continue
                     rows.append(r)
-    rows.sort(key=lambda r: r["_total"], reverse=True)
+    rows.sort(key=lambda r: r["_total"] if r["_total"] is not None else -1e9, reverse=True)
     return rows
 
 

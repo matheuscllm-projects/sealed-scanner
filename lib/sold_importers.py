@@ -31,6 +31,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lib.analysis import history_store as store
+# Normalização: UMA semântica de matching na frota, a do scanner (whole-word, sem acento).
+# Import duro de propósito (revisão v2): um fallback local silencioso esconderia o scanner
+# quebrado e deixaria as duas cópias divergirem.
+from sealed_arbitrage_scanner import (
+    PACK_ADJECTIVES, contains_term, drop_stock, ebay_side_terms, normalize, only_the_card, quantity_text)
 
 # Marcadores de OUTRO idioma (whole-word, sem acento). Ausência de marcador = inglês.
 NON_EN_LANGUAGE_TERMS = (
@@ -108,41 +113,53 @@ def _included_content(low: str, counted: str) -> bool:
         return False
     holder = _TIN_HOLDER_RE if m.group(0).startswith("tin") else _ANY_HOLDER_RE
     return bool(holder.search(low))
-# Vários pacotes vendidos como se fossem 1: "Sleeved Booster Packs 24ct Box", "24 Sleeved Boosters",
-# "Booster Pack 24 Boosters", "Mini Booster Pack Bag 50". "OP-10 Booster Packs" é o número do set.
-_BULK_PACK_RE = re.compile(
-    r"\b(\d{1,3})\s*-?\s*(?:ct|count)\b|\b(?:box|bag|carton)\s+of\s+(\d{1,3})\b|\bbag\s+(\d{1,3})\b"
-    r"|(?<![a-z]-)\b" + _NUM + r"(?:\s*-?\s*pack\b(?!\s+(?:set|blister)\b)"
-    r"|\s+(?:(?:mini|sleeved)\s+)?(?:(?:booster\s+)?packs|boosters)\b)")
-_PACK_TITLE_RE = re.compile(r"\b(?:(?:booster|mini|sleeved)\s+packs?|sleeved\s+boosters?)\b")
+# Contagem de PACOTES no título de pacote ou blister, antes ou depois do nome: "24 Sleeved Boosters",
+# "Sleeved Booster Packs 24ct Box", "Booster Packs - 24", "Mini Booster Pack Bag 50".
+_NOT_PACK_NUM = r"(?![.,/]\d|\s*(?:%|cards?\b|cartas?\b|left\b|available\b|remaining\b|in stock\b|years?\b|anos\b))"
+_N = r"(?<![\d.,/$])\b" + _NUM
+_PACK_COUNT_RES = tuple(re.compile(p) for p in (
+    _N + r"[\s-]*(?:ct|count|pcs|pk)\b",
+    _N + r"[\s-]*pack\b",
+    _N + r"[\s-]+" + PACK_ADJECTIVES + r"(?:packs|boosters)\b",
+    r"\b(?:box|bag|carton|packs?|boosters?)\s+of\s+" + _NUM + r"\b" + _NOT_PACK_NUM,
+    r"\b(?:bag|qty|qtd|quantity|quantidade)\W*" + _NUM + r"\b",
+    r"\b(?:packs|boosters)[\s\-–—:,(]*" + _NUM + r"\b" + _NOT_PACK_NUM,
+    r"\b(?:pack|booster)[\s\-–—:,(]*" + _NUM + r"\)?(?=\W*(?:x\s*\d+|\d+\s*x)?\W*$)",
+    r"\(\s*" + _NUM + r"\s*\)",
+))
+# "24 Journey Together Sleeved Booster Packs": número solto que abre o título ou segue o múltiplo.
+_LEADING_COUNT_RE = re.compile(
+    r"^\W*(?:(?:\d{1,3}\s*x|x\s*\d{1,3}|(?:lot|set) of \w+|pair of)\W+)?" + _NUM + r"\b" + _NOT_PACK_NUM)
+_PACK_TITLE_RE = re.compile(r"\b(?:(?:booster|mini|sleeved)[\s-]+packs?|sleeved[\s-]+boosters?|blisters?)\b")
 # Recipiente que explica a contagem ("Booster Box 36ct" descreve a caixa).
 _PACK_HOLDER_RE = re.compile(r"\b(?:booster\s+box|booster\s+bundle|etb|elite|tin|collection|build)\b")
 _BLISTER_MAX_PACKS = 3
 
 
-def _several_packs(low: str) -> bool:
-    """Título de PACOTE que traz a contagem de vários. Blister explica até 3 pacotes; o
-    "sleeved" é o blister de 1, então nele qualquer contagem é lote."""
+def pack_counts(low: str) -> list[tuple[int, int]]:
+    """(posição do número, pacotes) de cada contagem num título de pacote ou blister.
+    `low` já passou por quantity_text. Título de caixa, ETB ou lata devolve vazio."""
     if not _PACK_TITLE_RE.search(low) or _PACK_HOLDER_RE.search(low):
-        return False
+        return []
+    found = {m.start(1): _as_units(m.group(1)) or 0
+             for pat in (*_PACK_COUNT_RES, _LEADING_COUNT_RE) for m in pat.finditer(low)}
+    return sorted(found.items())
+
+
+def _several_packs(low: str) -> list[int]:
+    """Posições das contagens que o produto não explica. Blister explica até 3 pacotes; o
+    "sleeved" é o blister de 1, então nele qualquer contagem é lote."""
     explained = _BLISTER_MAX_PACKS if "blister" in low and "sleeved" not in low else 1
-    return any((_as_units(next(filter(None, m.groups()))) or 0) > explained
-               for m in _BULK_PACK_RE.finditer(low))
+    return [pos for pos, n in pack_counts(low) if n > explained]
 
 
 _CARTON_RE = re.compile(r"\bcarton\b")
 _NOMINAL_PACK_COUNTS = frozenset({3, 4, 5, 6, 9, 10, 12, 18, 24, 36})
-# Número do set, nunca quantidade ("Scarlet & Violet 151"): removido antes de ler lote.
+# Número do set, nunca quantidade ("Scarlet & Violet 151").
 _SET_NUMBER_RE = re.compile(r"\b151\b")
 # Tokens de lote SEM quantidade. NB: "bundle" sozinho é produto (Booster Bundle);
 # "3 pack blister" é produto. Só os tokens explícitos contam.
 _LOT_TOKEN_RE = re.compile(r"\blot\b|\blote\b|\bcase\b|\bbundle of\b|\bset of\b|\bart set\b")
-
-
-# ── normalização: UMA semântica de matching na frota — a do scanner (whole-word,
-# sem acento). Import duro de propósito (revisão v2): um fallback local silencioso
-# esconderia o scanner quebrado e deixaria as duas cópias divergirem.
-from sealed_arbitrage_scanner import contains_term, ebay_side_terms, normalize  # noqa: E402
 
 
 def non_en_marker(title: str) -> str:
@@ -174,9 +191,11 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
     """(is_lot, units_in_lot). units None = lote SEM contagem legível (fica fora da
     mediana). Na dúvida entre lote e descrição do produto ("2 packs"), devolve
     (True, None): a venda é descartada, nunca chutada."""
-    low = _SET_NUMBER_RE.sub(" ", (title or "").lower())
+    low = quantity_text(title)
     if not low.strip():
         return False, None
+    several = _several_packs(low)
+    multiples: dict[int, int] = {}      # posição do número -> unidades
     for idx, pat in enumerate(_LOT_QTY_PATTERNS):
         m = pat.search(low)
         if m:
@@ -194,10 +213,16 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
             # "***5 boxes***": destaque de ESTOQUE do anúncio, não N unidades vendidas.
             if low[:m.start(1)].rstrip().endswith("*"):
                 return True, None
-            return True, units
-    if _PAIR_RE.search(low):
-        return True, 2
-    if _CARTON_RE.search(low) or _several_packs(low):
+            multiples[m.start(1)] = units
+    pair = _PAIR_RE.search(low)
+    if pair:
+        multiples[pair.start()] = 2
+    if multiples:
+        # "2x ... 24 Sleeved Boosters": o múltiplo não diz quantos pacotes são ao todo.
+        if len(set(multiples.values())) > 1 or any(pos not in multiples for pos in several):
+            return True, None
+        return True, next(iter(multiples.values()))
+    if _CARTON_RE.search(low) or several:
         return True, None
     m = _PACKS_PLURAL_RE.search(low)
     n = _as_units(m.group(1)) if m else None
@@ -262,7 +287,9 @@ def _gate(title: str, norm: str, t: dict, foreign: dict | None) -> bool:
         return False
     if non_en_marker(title) != "none":
         return False
-    if any(_has(norm, u) for u in GRADED_TERMS + DIGITAL_TERMS + USED_TOKENS_EN):
+    if any(_has(norm, u) for u in GRADED_TERMS + DIGITAL_TERMS):
+        return False
+    if any(_has(normalize(drop_stock(title)), u) for u in USED_TOKENS_EN):     # "Box Only 1 Left" é estoque
         return False
     if t["requires_terms"] and not all(
         _has(norm, x) or _truncated_prefix_of(norm, x) for x in t["requires_terms"]
@@ -309,8 +336,7 @@ SOLD_COMBO_TERMS = (
 )
 # Carta/acessório avulso: nunca é o selado.
 SOLD_SINGLE_TERMS = (
-    "black star", "portfolio", "binder only", "card only", "cards only", "promo only",
-    "pack only", "jumbo only", "jumbo card only", "stamped promo", "promo stamped",
+    "black star", "portfolio", "binder only", "pack only", "stamped promo", "promo stamped",
 )
 # "117/159": número de carta avulsa. Só vale sem prova de caixa fechada no título.
 _CARD_FRACTION_RE = re.compile(r"\b(?:\d{3}\s?/\s?\d{2,3}|\d{1,3}\s?/\s?\d{3})\b")
@@ -318,7 +344,7 @@ _CARD_FRACTION_RE = re.compile(r"\b(?:\d{3}\s?/\s?\d{2,3}|\d{1,3}\s?/\s?\d{3})\b
 
 def single_from_product(title: str, norm: str) -> bool:
     """Carta, fichário ou jumbo tirado de dentro do produto e vendido sozinho."""
-    if any(_has(norm, x) for x in SOLD_SINGLE_TERMS):
+    if only_the_card(title) or any(_has(norm, x) for x in SOLD_SINGLE_TERMS):
         return True
     if _has(norm, "sealed"):
         return False

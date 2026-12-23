@@ -146,7 +146,7 @@ def title_passes_gate(title: str, sku, foreign_terms=()) -> bool:
     if _lot_re_for(sku).search(low):
         return False
     norm = S.normalize(title)
-    if any(S.contains_term(norm, t) for t in USED_TOKENS_EN):
+    if any(S.contains_term(S.normalize(S.drop_stock(title)), t) for t in USED_TOKENS_EN):
         return False
     from lib.sold_importers import detect_lot, single_from_product
     if single_from_product(title, norm) or (

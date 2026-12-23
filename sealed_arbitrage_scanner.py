@@ -166,27 +166,52 @@ _SINGLE_CARD_TOKENS = (
 )
 # "SVP <n>" = Scarlet & Violet Promo: numeração de carta promo avulsa, nunca selado.
 _PROMO_SINGLE_RE = re.compile(r"\bsvp\s*\d+\b")
-# Só a carta que veio na caixa: "Mega Latias ex Box Jumbo Card Only" casava a caixa lacrada.
-_CARD_ONLY_RE = re.compile(r"\b(?:cards?|jumbo|promo) only\b")
-# "Only the Jumbo Card from ..."; sem "the", só no começo ou depois de pontuação, para
-# "English Only Promo Card" não virar carta avulsa.
-_ONLY_CARD_RE = re.compile(
-    r"(?<!not )\b(?:only|just) the (?:jumbo|promo|oversized?|giant|cards?)\b"
-    r"|(?:^|[^\w\s])\s*only (?:jumbo|promo|oversized?|giant)\b")
-# Estoque, não conteúdo: "... with Jumbo Card - Only 1 Left".
+# Só a carta que veio na caixa ("Mega Latias ex Box Jumbo Card Only"): casava a caixa lacrada.
+# UMA regra para compra, venda e anúncio ativo. Primeiro saem do título os "only" que falam de
+# idioma, negação, estoque ou preço; o "only" que sobrar encostado na carta é carta avulsa.
+_ONLY = r"(?:only|just|so|somente|apenas)"
+_EXTRA_CARD = r"(?:jumbos?|promos?|oversized?|giant)"
+_ANY_CARD = rf"(?:{_EXTRA_CARD}|cards?|cartas?)"
+_OTHER_ONLY_RE = re.compile(
+    r"\b(?:english|eng|en|ingles)(?: (?:cards|version|language|edition))? ?\W? ?only\b"
+    rf"|\b(?:only|just|so|somente|apenas) (?:in |em )?(?:english|ingles)\b(?! {_ANY_CARD}\b)"
+    rf"|\b(?:not|nao|nao e) {_ONLY}\b"
+    rf"|\b{_ONLY} (?:us|r)?\$ ?\d[\d.,]*")
+_STOCK_LEFT = r"(?:left|remaining|available|in stock|more|per|restantes?|disponive(?:l|is)|em estoque)"
+_STOCK_NOUN = (r"(?:(?:factory|sealed|new|ex|booster) ){0,3}(?:box(?:es)?|etbs?|tins?|packs?|blisters?|bundles?"
+               r"|units?|items?|pcs?|pieces?|cop(?:y|ies)|sets?|caixas?|unidades?)")
 _ONLY_STOCK_RE = re.compile(
-    r"\bonly (?:\d{1,3}|one|two|three|a few|few) (?:left|remaining|available|in stock|more|per)\b")
-_BRINGS_CARD_RE = re.compile(r"\bwith\b|\bw/|\+")
+    rf"\b{_ONLY} (?:\d{{1,3}}|one|two|three|a few|few|uma?) (?:(?P<noun>{_STOCK_NOUN})\b(?: {_STOCK_LEFT}\b)?|{_STOCK_LEFT}\b)")
+_BRINGS_CARD_RE = re.compile(r"\b(?:with|com|includes?|including|inclui)\b|\b[wc]/|\+")
+# Entre o "only" e a carta cabe o nome dela ("Only the Mega Latias Jumbo Card"), nunca outro produto.
+_CARD_NAME = (r"(?:(?!(?:box|etb|elite|tin|bundle|blister|pack|booster|collection|with|w|at|in|on|for|from|has|"
+              r"left|available|released|arrived)\b)\w+[ -]){0,4}?")
+_ONLY_CARD_RE = re.compile(
+    rf"\b{_ANY_CARD} ?\W? ?(?:only|somente|apenas)\b"
+    rf"|(?<!with )(?<!includes )(?<!com )\b{_ONLY}[ :-]+(?:{_CARD_NAME}(?:{_EXTRA_CARD}|card|carta)"
+    rf"|(?:(?:the|as|os) {_CARD_NAME})?(?:cards|cartas))\b")   # "Only English Cards" é idioma
 
 
-def _only_the_card(title: str) -> bool:
-    """O anúncio vende só a carta que veio na caixa. "Jumbo Card Only 1 Left", sem separador
-    nem "with", é ambíguo e continua contando como carta."""
-    low = " ".join((title or "").lower().split())
+def plain_lower(title: str) -> str:
+    """Minúsculas, sem acento e com espaço simples; a pontuação fica (ao contrário de normalize)."""
+    low = unicodedata.normalize("NFKD", (title or "").lower())
+    return " ".join("".join(c for c in low if not unicodedata.combining(c)).split())
+
+
+def drop_stock(title: str) -> str:
+    """Tira o aviso de estoque ("Only 1 Box Left"). "Jumbo Card Only 1 Left", sem separador
+    nem "with", é ambíguo: fica, e conta como carta."""
+    low = plain_lower(title)
     brings = _BRINGS_CARD_RE.search(low)
-    low = _ONLY_STOCK_RE.sub(
-        lambda m: " " if brings or re.search(r"[^\w\s]\s*$", low[:m.start()]) else m.group(0), low)
-    return bool(_ONLY_CARD_RE.search(low) or _CARD_ONLY_RE.search(normalize(low)))
+    return _ONLY_STOCK_RE.sub(
+        lambda m: m.group(0) if not (brings or m["noun"])
+        and re.search(rf"\b{_ANY_CARD} ?$", low[:m.start()]) else " , ", low)
+
+
+def only_the_card(title: str) -> bool:
+    """O anúncio vende só a carta que veio na caixa."""
+    low = _OTHER_ONLY_RE.sub(" , ", drop_stock(title))
+    return bool(_ONLY_CARD_RE.search(" ".join(low.split())))
 
 
 def looks_like_single_card(title: str) -> bool:
@@ -199,7 +224,7 @@ def looks_like_single_card(title: str) -> bool:
     norm = normalize(title)
     if any(tok in norm for tok in _SINGLE_CARD_TOKENS):
         return True
-    if _PROMO_SINGLE_RE.search(norm) or _only_the_card(title):
+    if _PROMO_SINGLE_RE.search(norm) or only_the_card(title):
         return True
     if CARD_NUMBER_RE.search(title):  # 'NNN/NNN' — a barra some na normalização
         return True
@@ -310,10 +335,23 @@ _LOT_RE = re.compile(
     r"(?! (?:disponiveis|em estoque))")
 _BOOSTER_COUNT_RE = re.compile(r"\b(\d+) (?:boosters|packs|pacotes|pacotinhos|envelopes)\b")   # plural: "Vol. 2 Booster Box"
 _MIN_PACKS_IN_BOX = 24   # One Piece; Pokémon tem 36
-# Números que não são quantidade do anúncio: parcela, estoque e código/número do set.
+# Números que não são quantidade do anúncio: parcela, estoque, código de coleção e o set 151.
+# "SV 24 Sleeved Boosters" (código solto, seguido de plural) continua sendo contagem.
+PACK_ADJECTIVES = (r"(?:(?:mini|sleeved|factory|sealed|new|english|unopened|individual|loose|pokemon|tcg|booster)"
+                   r"[\s-]+){0,5}")
 _NOT_QUANTITY_RE = re.compile(
-    r"\b\d{1,2}\s*x\s*(?:de\s+)?(?:r\$|s/|sem juros|\d+,\d\d\b)|\b\d+\s+(?:\w+\s+)?(?:dispon[ií]ve(?:l|is)|em estoque)\b"
-    r"|\b(?:op|eb|prb|st|sv|me)[ -]?\d{1,2}\b|\b151\b")
+    r"\b\d{1,2}\s*x\s*(?:(?:de\s+)?(?:r\$|\d+,\d\d\b)|de\s+\d|s/|(?:sem|com)\s+juros|no\s+cartao)"
+    r"|\b(?:em|ate|parcel\w*)\s+(?:(?:em|ate)\s+)*\d{1,2}\s*x\b(?!\s*(?:sleeved|booster|pack|blister|pacote))"
+    r"|\b\d+\s+(?:\w+\s+)?(?:disponive(?:l|is)|em estoque|left|remaining)\b|\b\d+\s+(?:available|in stock)\b"
+    r"|\b(?:op|eb|prb|st|sv|me)(?:-?\d{1,2}|\s+\d{1,2}(?![\s-]+" + PACK_ADJECTIVES +
+    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b")
+
+
+def quantity_text(title: str) -> str:
+    """Título pronto para ler quantidade. O mesmo para a venda (detect_lot) e para a compra."""
+    return _NOT_QUANTITY_RE.sub(" ", plain_lower(title))
+
+
 _PACK_UNITS_RE = re.compile(
     r"\b(\d+) (?:sleeved )?(?:boosters|packs|pacotes|pacotinhos|envelopes|blisters|unidades|unid)\b")
 
@@ -325,10 +363,10 @@ def several_packs_for_one(title: str, sku) -> bool:
     if not (ptype.endswith("booster pack") or ptype == "vintage pack"
             or (ptype == "blister" and sku.pack_count == 1)):
         return False
-    from lib.sold_importers import detect_lot   # tardio: sold_importers importa este módulo
-    clean = _NOT_QUANTITY_RE.sub(" ", (title or "").lower())
-    return detect_lot(clean)[0] or any(
-        int(m.group(1)) > 1 for m in _PACK_UNITS_RE.finditer(normalize(clean)))
+    from lib.sold_importers import detect_lot, pack_counts   # tardio: sold_importers importa este módulo
+    clean = quantity_text(title)
+    return (detect_lot(title)[0] or any(n > 1 for _, n in pack_counts(clean))
+            or any(int(m.group(1)) > 1 for m in _PACK_UNITS_RE.finditer(normalize(clean))))
 
 
 def fake_or_partial(title: str) -> tuple[str, str] | None:
@@ -355,7 +393,9 @@ def title_doubt(title: str, sku) -> str | None:
         if _CASE_RE.search(norm):
             return "Título fala em case: pode ser só o protetor de acrílico, ou a caixa fechada com várias"
         # "Booster Bundle (x6 Packs)" descreve o conteúdo; num pacote avulso é lote.
-        units = norm if "pack" in ptype else re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", norm)
+        units = normalize(quantity_text(title))
+        if "pack" not in ptype:
+            units = re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", units)
         if _LOT_RE.search(units):
             return "Título parece kit ou lote: o preço pode não ser de uma unidade inteira"
     if ptype.endswith("booster box"):
@@ -1351,10 +1391,10 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
                 f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo."
             )
         else:
+            orphan = "" if kind == "Venda realizada" else " — pedida órfã que não acompanhou queda de preço?"
             risk = (
                 f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG "
-                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x — pedida órfã que não "
-                f"acompanhou queda de preço?) e a margem vs TCG ({margin_vs_tcg:.1%}) "
+                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x{orphan}) e a margem vs TCG ({margin_vs_tcg:.1%}) "
                 f"não atinge o mínimo de {min_total:.0%}. Margem oficial provável miragem."
             )
             action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
