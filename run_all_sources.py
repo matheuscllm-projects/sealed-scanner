@@ -206,7 +206,7 @@ def run(args: argparse.Namespace) -> int:
     # ANTES do freshness: o RED `ref_venda_descolada_tcg` prevalece sobre o
     # rebaixamento GREEN->YELLOW de referência velha. MESMO caminho único do
     # single-source (load_and_apply_sell_ref_guard).
-    s.load_and_apply_sell_ref_guard(all_rows, config, SCRIPT_DIR)
+    s.load_and_apply_sell_ref_guard(all_rows, config, SCRIPT_DIR, ref_data)
 
     # Modo ebay_sold (Pokémon): guards de confiança (amostra fina / fallback nunca
     # GREEN) + colunas de venda e TCG informativo — ANTES do freshness. MESMO

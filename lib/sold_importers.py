@@ -108,14 +108,28 @@ def _included_content(low: str, counted: str) -> bool:
         return False
     holder = _TIN_HOLDER_RE if m.group(0).startswith("tin") else _ANY_HOLDER_RE
     return bool(holder.search(low))
-# Caixa/saco com N pacotes vendida como se fosse 1: "Sleeved Booster Packs 24ct Box",
-# "24 Booster Packs", "24 Sleeved Boosters", "Mini Booster Pack Bag 50". Só em título de PACOTE, sem recipiente
-# que explique a contagem ("Booster Box 36ct" descreve a caixa).
+# Vários pacotes vendidos como se fossem 1: "Sleeved Booster Packs 24ct Box", "24 Sleeved Boosters",
+# "Booster Pack 24 Boosters", "Mini Booster Pack Bag 50". "OP-10 Booster Packs" é o número do set.
 _BULK_PACK_RE = re.compile(
-    r"\b\d{1,3}\s*-?\s*(?:ct|count)\b|\b(?:box|bag|carton)\s+of\s+\d{1,3}\b|\bbag\s+\d{1,3}\b"
-    r"|\b" + _NUM + r"\s+(?:(?:sleeved\s+)?booster\s+packs|sleeved\s+boosters)\b")
-_PACK_TITLE_RE = re.compile(r"\b(?:(?:booster|mini|sleeved)\s+packs?|sleeved\s+boosters)\b")
-_PACK_HOLDER_RE = re.compile(r"\b(?:booster\s+box|booster\s+bundle|etb|elite|blister|tin|collection|build)\b")
+    r"\b(\d{1,3})\s*-?\s*(?:ct|count)\b|\b(?:box|bag|carton)\s+of\s+(\d{1,3})\b|\bbag\s+(\d{1,3})\b"
+    r"|(?<![a-z]-)\b" + _NUM + r"(?:\s*-?\s*pack\b(?!\s+(?:set|blister)\b)"
+    r"|\s+(?:(?:mini|sleeved)\s+)?(?:(?:booster\s+)?packs|boosters)\b)")
+_PACK_TITLE_RE = re.compile(r"\b(?:(?:booster|mini|sleeved)\s+packs?|sleeved\s+boosters?)\b")
+# Recipiente que explica a contagem ("Booster Box 36ct" descreve a caixa).
+_PACK_HOLDER_RE = re.compile(r"\b(?:booster\s+box|booster\s+bundle|etb|elite|tin|collection|build)\b")
+_BLISTER_MAX_PACKS = 3
+
+
+def _several_packs(low: str) -> bool:
+    """Título de PACOTE que traz a contagem de vários. Blister explica até 3 pacotes; o
+    "sleeved" é o blister de 1, então nele qualquer contagem é lote."""
+    if not _PACK_TITLE_RE.search(low) or _PACK_HOLDER_RE.search(low):
+        return False
+    explained = _BLISTER_MAX_PACKS if "blister" in low and "sleeved" not in low else 1
+    return any((_as_units(next(filter(None, m.groups()))) or 0) > explained
+               for m in _BULK_PACK_RE.finditer(low))
+
+
 _CARTON_RE = re.compile(r"\bcarton\b")
 _NOMINAL_PACK_COUNTS = frozenset({3, 4, 5, 6, 9, 10, 12, 18, 24, 36})
 # Número do set, nunca quantidade ("Scarlet & Violet 151"): removido antes de ler lote.
@@ -183,8 +197,7 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
             return True, units
     if _PAIR_RE.search(low):
         return True, 2
-    if _CARTON_RE.search(low) or (_BULK_PACK_RE.search(low) and _PACK_TITLE_RE.search(low)
-                                  and not _PACK_HOLDER_RE.search(low)):
+    if _CARTON_RE.search(low) or _several_packs(low):
         return True, None
     m = _PACKS_PLURAL_RE.search(low)
     n = _as_units(m.group(1)) if m else None

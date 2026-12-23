@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -575,11 +576,22 @@ def tcg_info_cell(g: dict) -> str:
 
 
 def group_risco(g: dict) -> str:
-    for x in g["ladder"]:
+    """Avisos distintos do grupo, o da oferta de referência primeiro. O risco de uma oferta
+    RED só aparece quando não há outra a conferir: ela não está à venda na entrega."""
+    ref = g.get("ref")
+    ofertas = sorted(g["ladder"], key=lambda x: x is not ref)
+    suspeitas = [x for x in ofertas if is_suspect(x)]
+    vivas = [x for x in suspeitas if x["_bucket"] != "rejected"] or suspeitas
+    avisos: dict[str, str] = {}
+    for x in ofertas:
         risco = (x.get("Risco principal") or "").strip()
-        if risco and is_suspect(x):
-            return risco
-    return "match ambíguo (1 anúncio casa com 2+ SKUs)"
+        if x is ref and x["_bucket"] == "real_opportunities" and not is_suspect(x):
+            risco = risco.partition(" | ")[2]      # verde: só a nota, não o texto padrão
+        elif not any(x is v for v in vivas):
+            continue
+        if risco:       # o mesmo aviso com outra margem não é outro aviso
+            avisos.setdefault(re.sub(r"-?[\d.,]+%", "%", risco), risco)
+    return " · ".join(avisos.values()) or "match ambíguo (1 anúncio casa com 2+ SKUs)"
 
 
 # ──────────────────────────────────────────────────────────────────────────

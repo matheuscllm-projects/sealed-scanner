@@ -15,6 +15,19 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
   venda avulsa e podia fechar as 5 vendas do verde. Agora o lote é descontado; se faltar, sai
   YELLOW.
 
+Ajustes depois da revisão:
+
+- **Vários pacotes no anúncio de compra.** Quando o produto é de 1 pacote e o título fala em
+  vários, a linha sai YELLOW ("conferir"), sem preço de referência nem margem. Parcelas
+  ("10x sem juros") e estoque ("24 pacotes disponíveis") não contam.
+- **Contagem nas vendas.** "24 Sleeved Boosters Blister" e "Booster Pack 24 Boosters" são lote.
+  "OP-10 Booster Packs" não é: 10 é o número da coleção.
+- **Só a carta.** "Only the Jumbo Card from..." também sai RED. "With Jumbo Card - Only 1 Left"
+  fala de estoque e continua sendo a caixa.
+- **Avisos.** O aviso de referência descolada não some mais quando outra regra rebaixa a linha, e
+  diz "anúncio ativo" quando a referência não é uma venda. A entrega mostra primeiro o aviso da
+  oferta de referência e mantém os demais avisos diferentes do grupo.
+
 ## 2026-12-22 — travas de título e alarme de lançamento novo
 
 **Travas de título.** Meia caixa, relacrado/reembalado e réplica não casam mais com o produto

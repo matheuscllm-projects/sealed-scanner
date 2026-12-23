@@ -168,6 +168,25 @@ _SINGLE_CARD_TOKENS = (
 _PROMO_SINGLE_RE = re.compile(r"\bsvp\s*\d+\b")
 # Só a carta que veio na caixa: "Mega Latias ex Box Jumbo Card Only" casava a caixa lacrada.
 _CARD_ONLY_RE = re.compile(r"\b(?:cards?|jumbo|promo) only\b")
+# "Only the Jumbo Card from ..."; sem "the", só no começo ou depois de pontuação, para
+# "English Only Promo Card" não virar carta avulsa.
+_ONLY_CARD_RE = re.compile(
+    r"(?<!not )\b(?:only|just) the (?:jumbo|promo|oversized?|giant|cards?)\b"
+    r"|(?:^|[^\w\s])\s*only (?:jumbo|promo|oversized?|giant)\b")
+# Estoque, não conteúdo: "... with Jumbo Card - Only 1 Left".
+_ONLY_STOCK_RE = re.compile(
+    r"\bonly (?:\d{1,3}|one|two|three|a few|few) (?:left|remaining|available|in stock|more|per)\b")
+_BRINGS_CARD_RE = re.compile(r"\bwith\b|\bw/|\+")
+
+
+def _only_the_card(title: str) -> bool:
+    """O anúncio vende só a carta que veio na caixa. "Jumbo Card Only 1 Left", sem separador
+    nem "with", é ambíguo e continua contando como carta."""
+    low = " ".join((title or "").lower().split())
+    brings = _BRINGS_CARD_RE.search(low)
+    low = _ONLY_STOCK_RE.sub(
+        lambda m: " " if brings or re.search(r"[^\w\s]\s*$", low[:m.start()]) else m.group(0), low)
+    return bool(_ONLY_CARD_RE.search(low) or _CARD_ONLY_RE.search(normalize(low)))
 
 
 def looks_like_single_card(title: str) -> bool:
@@ -180,7 +199,7 @@ def looks_like_single_card(title: str) -> bool:
     norm = normalize(title)
     if any(tok in norm for tok in _SINGLE_CARD_TOKENS):
         return True
-    if _PROMO_SINGLE_RE.search(norm) or _CARD_ONLY_RE.search(norm):
+    if _PROMO_SINGLE_RE.search(norm) or _only_the_card(title):
         return True
     if CARD_NUMBER_RE.search(title):  # 'NNN/NNN' — a barra some na normalização
         return True
@@ -291,6 +310,25 @@ _LOT_RE = re.compile(
     r"(?! (?:disponiveis|em estoque))")
 _BOOSTER_COUNT_RE = re.compile(r"\b(\d+) (?:boosters|packs|pacotes|pacotinhos|envelopes)\b")   # plural: "Vol. 2 Booster Box"
 _MIN_PACKS_IN_BOX = 24   # One Piece; Pokémon tem 36
+# Números que não são quantidade do anúncio: parcela, estoque e código/número do set.
+_NOT_QUANTITY_RE = re.compile(
+    r"\b\d{1,2}\s*x\s*(?:de\s+)?(?:r\$|s/|sem juros|\d+,\d\d\b)|\b\d+\s+(?:\w+\s+)?(?:dispon[ií]ve(?:l|is)|em estoque)\b"
+    r"|\b(?:op|eb|prb|st|sv|me)[ -]?\d{1,2}\b|\b151\b")
+_PACK_UNITS_RE = re.compile(
+    r"\b(\d+) (?:sleeved )?(?:boosters|packs|pacotes|pacotinhos|envelopes|blisters|unidades|unid)\b")
+
+
+def several_packs_for_one(title: str, sku) -> bool:
+    """O SKU é de 1 pacote e o título fala em vários: a referência de 1 não serve.
+    Usa a mesma detecção de lote das vendas, mais as contagens em português."""
+    ptype = (sku.product_type or "").strip().lower()
+    if not (ptype.endswith("booster pack") or ptype == "vintage pack"
+            or (ptype == "blister" and sku.pack_count == 1)):
+        return False
+    from lib.sold_importers import detect_lot   # tardio: sold_importers importa este módulo
+    clean = _NOT_QUANTITY_RE.sub(" ", (title or "").lower())
+    return detect_lot(clean)[0] or any(
+        int(m.group(1)) > 1 for m in _PACK_UNITS_RE.finditer(normalize(clean)))
 
 
 def fake_or_partial(title: str) -> tuple[str, str] | None:
@@ -456,6 +494,8 @@ class Sku:
     # Quantidade típica de compra em lote (packs ≥24, boxes/ETBs = 1). Metadado do
     # registry; NÃO entra na classificação (custos operacionais ficam fora do scanner).
     bulk_qty: int = 1
+    # Pacotes dentro do produto (registry); 0 = não informado.
+    pack_count: int = 0
     # SKU "guarda-chuva de era": o set é o nome de uma ERA que prefixa títulos
     # dos sub-sets (ex.: "Mega Evolution" prefixa Perfect Order, Chaos Rising,
     # Ascended Heroes, Phantasmal Flames...). Quando um anúncio casa este SKU E
@@ -595,6 +635,7 @@ def build_registry(registry_data: dict) -> list[Sku]:
             exclude_terms=match.get("exclude_terms", []),
             requires_terms=match.get("requires_terms", []),
             bulk_qty=int(entry.get("bulk_qty", 1)),
+            pack_count=int(entry.get("pack_count") or 0),
             era_umbrella=bool(entry.get("era_umbrella", False)),
             ebay_match=entry.get("ebay_match") or {},
             ebay_query=entry.get("ebay_query") or "",
@@ -825,6 +866,18 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.reject_reason = "abaixo_do_preco_minimo"
         row.main_risk = f"Preço R$ {row.price_brl:.2f} abaixo do mínimo de operação"
         row.recommended_action = "Ignorar"
+        return row
+
+    # Vários pacotes num SKU de 1: sem sku_id, nenhuma referência de 1 pacote é aplicada
+    # adiante (nem eBay, nem TCG, nem histórico de preço).
+    if several_packs_for_one(row.title_br, sku):
+        row.sku_id = ""
+        row.match_confidence = "REVIEW"
+        row.deal_confidence = "YELLOW"
+        row.bucket = "review_required"
+        row.main_risk = ("Título fala em lote (vários pacotes) e a referência é de 1 pacote: "
+                         "preço por unidade e margem não calculados")
+        row.recommended_action = "Abrir o anúncio, conferir quantos pacotes vêm e calcular o preço por pacote"
         return row
 
     us_usd = us_reference.get(sku.id)
@@ -1194,6 +1247,16 @@ def reference_age_days(captured_at: str | None) -> int | None:
     return (datetime.now(timezone.utc) - dt).days
 
 
+def _downgrade_to_review(row: ScanRow, risk: str, action: str) -> None:
+    """GREEN -> YELLOW com o motivo novo, sem apagar o aviso que uma guarda anterior anexou
+    depois de " | " (ex.: referência descolada do TCGplayer)."""
+    notes = row.main_risk.split(" | ")[1:]
+    row.deal_confidence = "YELLOW"
+    row.bucket = "review_required"
+    row.main_risk = " | ".join([risk, *notes])
+    row.recommended_action = action
+
+
 def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int | None:
     """Freshness guard FP-safe: referência US velha pode inflar margem em GREEN
     falso (o modo de falha histórico dos tins). Acima de `max_reference_age_days`,
@@ -1217,18 +1280,17 @@ def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int |
             # Rebaixa GREEN -> YELLOW (revisão) quando a referência está velha:
             # o sinal de margem pode estar desatualizado. Move p/ o bucket de
             # revisão (review_required) p/ o operador conferir o preço atual.
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = (
+            _downgrade_to_review(
+                row,
                 f"Referência US defasada ({ref_age}d) — margem pode estar desatualizada; "
-                f"confira o preço atual ({ref_label}) antes de comprar."
+                f"confira o preço atual ({ref_label}) antes de comprar.",
+                f"Refrescar referência ({rebuild}) e reconferir",
             )
-            row.recommended_action = f"Refrescar referência ({rebuild}) e reconferir"
     return ref_age
 
 
-def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
-                                      config: dict) -> dict | None:
+def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, config: dict,
+                                      ref_data: dict | None = None) -> dict | None:
     """Guard de plausibilidade da referência de VENDA (modos ebay e ebay_sold; no
     ebay_sold, 2026-11-16, vale p/ a mediana de venda realizada).
 
@@ -1252,11 +1314,13 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
     SKU sem preço TCG fica intacto (contado em `sem_tcg` — nunca inventamos
     preço). Roda ANTES do apply_freshness_downgrade (que só toca GREEN, então
     o RED daqui prevalece). Muta `rows` in-place; retorna stats ou None se o
-    guard estiver inativo (modo tcg, sem ratio, sem preços TCG).
+    guard estiver inativo (modo tcg, sem ratio, sem preços TCG). `ref_data` diz, por
+    SKU, se a referência é venda ou anúncio ativo (fallback), só para o texto do aviso.
     """
     if classification_reference_source(config) not in ("ebay", "ebay_sold") or not tcg_prices:
         return None
-    kind = "Venda realizada" if classification_reference_source(config) == "ebay_sold" else "Pedida eBay"
+    sold_mode = classification_reference_source(config) == "ebay_sold"
+    entries = (ref_data or {}).get("entries") or {}
     max_ratio = config.get("deal_criteria", {}).get("max_sell_ref_vs_tcg_ratio")
     if max_ratio is None:
         return None
@@ -1274,6 +1338,10 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
         stats["checked"] += 1
         if row.us_price_usd <= max_ratio * float(tcg_usd):
             continue
+        if (entries.get(row.sku_id) or {}).get("ref_kind") == REF_KIND_BIN_FALLBACK:
+            kind = "Anúncio ativo no eBay (pedida)"
+        else:
+            kind = "Venda realizada" if sold_mode else "Pedida eBay"
         margin_vs_tcg = gross_margin(row.price_brl, float(tcg_usd) * config["currency"]["usd_brl"])
         if margin_vs_tcg >= min_total:
             stats["kept_with_note"] += 1
@@ -1304,7 +1372,8 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
     return stats
 
 
-def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) -> dict | None:
+def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path,
+                                  ref_data: dict | None = None) -> dict | None:
     """Caminho ÚNICO (single-source e orquestrador) do guard de plausibilidade:
     carrega os preços TCG do references.us_file (que segue existindo no modo
     eBay — é o mesmo arquivo do piso anti-lixo do build_ebay_reference) e
@@ -1327,7 +1396,7 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) ->
               f"({us_age}d > {max_age}d): snapshot TCG velho não pode rebaixar deal. "
               "Rode build_us_reference.py e re-rode o scan.")
         return None
-    stats = apply_sell_ref_plausibility_guard(rows, tcg_prices, config)
+    stats = apply_sell_ref_plausibility_guard(rows, tcg_prices, config, ref_data)
     if stats is None:
         if config.get("deal_criteria", {}).get("max_sell_ref_vs_tcg_ratio") is not None:
             print(f"  [guard] plausibilidade da pedida eBay PULADA — {rel} ausente/vazio "
@@ -1450,16 +1519,12 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
         kind = e.get("ref_kind") or ""
         n_unit = int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0)
         if kind == REF_KIND_BIN_FALLBACK:
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0))
-            row.recommended_action = ACTION_REF_PEDIDA
+            _downgrade_to_review(row, RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0)),
+                                 ACTION_REF_PEDIDA)
             stats["bin_fallback"] += 1
         elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
-            row.recommended_action = ACTION_AMOSTRA_FINA
+            _downgrade_to_review(row, RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n),
+                                 ACTION_AMOSTRA_FINA)
             stats["amostra_fina"] += 1
     return stats
 
@@ -1570,7 +1635,7 @@ def run(args: argparse.Namespace) -> int:
     # Guard de plausibilidade da pedida eBay vs ref TCG (modo eBay apenas) —
     # ANTES do freshness: o RED `ref_venda_descolada_tcg` prevalece sobre o
     # rebaixamento GREEN->YELLOW de referência velha.
-    load_and_apply_sell_ref_guard(rows, config, SCRIPT_DIR)
+    load_and_apply_sell_ref_guard(rows, config, SCRIPT_DIR, ref_data)
 
     # Modo ebay_sold: guards de confiança (amostra fina / fallback nunca GREEN) +
     # colunas de venda/TCG informativo — ANTES do freshness.
