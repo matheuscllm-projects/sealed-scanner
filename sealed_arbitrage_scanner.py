@@ -341,7 +341,10 @@ _NEGATED_RE = re.compile(
 _FAKE_RE = re.compile(rf"\b(?:{_FAKE}|nao (?:e |eh )?(?:original|oficial|licenciad\w*))\b")
 _HALF_RE = re.compile(
     r"\b(?:meia|meio|half|metade)(?: (?:de|da|do|uma?|booster|elite trainer))* (?:caixa|box|display|case|etb)\b")
-_HALF_SYMBOL_RE = re.compile(r"(?:½|\b1/2)\s*(?:caixa|box|booster box|display)\b")
+# Fração ou "half" em qualquer ponto do título; de preço ou frete ("1/2 off") não é parte da caixa.
+_HALF_SYMBOL_RE = re.compile(
+    r"(?:½|¼|(?<![\d/.,])(?:1\s*/\s*[234]|0[.,]5)(?![\d/])|\b(?:half|quarter[\s-]+box)\b|\bmeia\b(?![\s-]*(?:noite|lua)\b))"
+    r"(?![\s-]*(?:price|off|shipping|dias|days|cm)\b)")
 _DEFECT_RE = re.compile(rf"\b(?:{_DEFECT})\b")
 # "pré-venda" ≠ "pré-lançamento": Kit de Pré-Lançamento é produto (Build & Battle).
 _PRESALE_RE = re.compile(r"\b(?:pre ?vendas?|pre ?sale|pre ?orders?|(?:pre|sob) ?encomendas?|reserva antecipada)\b")
@@ -418,6 +421,9 @@ def title_doubt(title: str, sku) -> str | None:
             units = re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", units)
         if _LOT_RE.search(units):
             return "Título parece kit ou lote: o preço pode não ser de uma unidade inteira"
+        from lib.sold_importers import drop_neutral, leftover_quantity     # tardio: sold_importers importa este módulo
+        if "pack" not in ptype and leftover_quantity(quantity_text(drop_neutral(title))):
+            return "Título tem quantidade ou fração além de uma unidade: o preço pode não ser o de uma"
     if ptype.endswith("booster box"):
         count = _BOOSTER_COUNT_RE.search(norm)
         if count and int(count.group(1)) < _MIN_PACKS_IN_BOX:

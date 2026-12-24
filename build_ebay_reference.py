@@ -125,7 +125,7 @@ def sku_query(sku, game_word: str) -> str:
     return " ".join(f"{game_word} {name}".split())
 
 
-def title_passes_gate(title: str, sku, foreign_terms=()) -> bool:
+def title_passes_gate(title: str, sku, foreign_terms=(), ignore_quantity: bool = False) -> bool:
     """Gate de título estrito: o anúncio precisa provar que é ESTE SKU selado.
 
     Reusa os termos do registry (mesma semântica whole-word do matcher) e
@@ -143,14 +143,14 @@ def title_passes_gate(title: str, sku, foreign_terms=()) -> bool:
         return False
     if any(m in low for m in DIGITAL_TOKENS):
         return False
-    if _lot_re_for(sku).search(low):
+    if not ignore_quantity and _lot_re_for(sku).search(low):
         return False
     norm = S.normalize(title)
     if any(S.contains_term(S.normalize(S.drop_stock(title)), t) for t in USED_TOKENS_EN):
         return False
     from lib.sold_importers import detect_lot, single_from_product
     if single_from_product(title, norm) or (
-            not sku.product_type.endswith("Case") and detect_lot(title)[0]):
+            not ignore_quantity and not sku.product_type.endswith("Case") and detect_lot(title)[0]):
         return False        # carta tirada da caixa, ou caixa com N unidades
     if any(S.contains_term(norm, t) for t in foreign_terms):
         return False        # cita OUTRO set do registry
@@ -261,6 +261,11 @@ def build_reference(skus: list, us_prices: dict, client, game_word: str,
                                       min_price=min_price)
                 total = None
             entry = select_lowest(sku, items, ref_usd, foreign_terms)
+            for it in items:          # recusado só pela quantidade: fica no log, para conferir à mão
+                title = it.get("title") or ""
+                if (not title_passes_gate(title, sku, foreign_terms)
+                        and title_passes_gate(title, sku, foreign_terms, ignore_quantity=True)):
+                    print(f"      quantidade no título, fora do preço, conferir: {title} {it.get('itemWebUrl') or ''}")
             # Campos ADITIVOS de oferta (análise): nunca mudam status/usd/url.
             if total is not None:
                 entry["active_count"] = total

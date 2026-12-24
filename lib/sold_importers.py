@@ -104,7 +104,7 @@ _Q_LOOSE_BOX_RE = re.compile(rf"{_Q_NUM}\+?\)?[\s\-]+{_Q_ADJ}{_Q_BOX}\b")
 _Q_LOOSE_PACK_RE = re.compile(rf"{_Q_NUM}\+?\)?[\s\-]*{_Q_ADJ}{_Q_PACK}\b")
 # Produto que vem com pacotes: "36 Packs" ao lado dele descreve o conteúdo, e quem confere é detect_lot.
 _Q_HOLDER_RE = re.compile(r"\b(?:box|caixa|display|bundle|etb|elite|blister|tin|collection|colecao|kit|deck|build|case|art set|double pack)\b")
-_Q_HALF_RE = re.compile(r"½|(?<![\d/])1\s*[/⁄∕]\s*2(?![\d/])")
+_Q_HALF_RE = re.compile(r"½|(?<![\d/])1\s*[/⁄∕]\s*2(?![\d/])(?![\s\-]*(?:price|off|shipping|dias|days)\b)")
 _Q_CONTENT_DOUBT_RES = (                          # contagem de pacotes que o produto não explica
     re.compile(rf"\b\d{{1,3}}\s*/\s*\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\b"),                                       # "18/36 Packs"
     re.compile(rf"\b\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\s*(?:&|\+|/|and|plus|e|mais)\s*x?\s*\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\b"),   # "x 6 Packs & x 6 Packs"
@@ -141,14 +141,47 @@ def drop_neutral(title: str) -> str:
 
 
 def loose_quantity(low: str) -> bool:
-    """Há número ao lado do produto fora de uma forma de lote, ou "1/2" num título de caixa? `low` = drop_neutral(título)."""
+    """Há estoque colado num lote, conteúdo que o produto não explica, ou quantidade além do lote? `low` = drop_neutral(título)."""
     lots = {m.start(1) for rx in _Q_LOT_RES + _Q_NAMED_LOT_RES for m in rx.finditer(low)}
+    rest = re.sub(r"\d+", lambda m: " " if m.start() in lots else m[0], low)
     holder = _Q_HOLDER_RE.search(low)
     loose = [*_Q_LOOSE_BOX_RE.finditer(low), *(() if holder else _Q_LOOSE_PACK_RE.finditer(low))]
     return bool(any(rx.search(low) for rx in _Q_CONTENT_DOUBT_RES)
                 or any(int(m[1] or m[3]) > 1 for m in _Q_STOCK_RE.finditer(low))       # "3 boxes left!" abrindo o título
                 or any(int(m[1]) > 1 and m.start(1) not in lots for m in loose)
-                or _Q_HALF_RE.search(low) and (holder or re.search(rf"\b{_Q_BOX}\b", low)))
+                or _Q_HALF_RE.search(low) and (holder or re.search(rf"\b{_Q_BOX}\b", low))
+                or lots and leftover_quantity(rest))                                  # "2x ... Half": sobrou outra
+
+# Fim da leitura, invertido: quem chegaria ao preço cheio passa por aqui. Sai do texto o que é nome, ano, anúncio
+# ou conteúdo do produto; sobrou quantidade diferente de 1 (algarismo ou extenso), é conferir.
+_Q_UNIT_AHEAD = r"(?![\s\-]*(?:x\b|un\w*|pcs\b|pc\b|(?:[a-z]+[\s\-]+){0,2}?(?:boxes|packs|bundles|caixas|displays|etbs)\b))"
+_Q_EXPLAINED_RE = re.compile(
+    r"\b(?:19|20)\d\d\b|\b151\b|\btwo legends\b|\b0\d{1,2}\b"                                    # ano, set, "079"
+    r"|\b(?:(?:megaevolucao|violeta|escudo|base set|vol(?:ume)?\.?|wave|series?|gen(?:eration)?|gear|starter deck(?: ex)?|deck)"
+    rf"\s*-?\s*\d{{1,2}}|(?:sv|swsh|sm|me|ev|xy) \d{{1,2}})(?:\.\d)?\b{_Q_UNIT_AHEAD}"
+    r"|\b(?:violet|shield|moon|evolution) \d(?=[\s\-]*(?:[a-z]+[\s\-]+){0,3}pack\b)"           # "Violet 9 Booster Pack"
+    r"|\b(?:[23]|two|three)[\s\-]*packs?\b(?=[^,]*\bblister)|(?<=\bblister )(?:[23]|two|three)[\s\-]*packs?\b|\bdouble pack\b|\b\d+ assort\b|\b\d\d-\d\d(?= edition\b)"
+    r"|\b(?:dp|op|eb|st|prb|fb|fp|p|rb)\d{0,2}-\d{2,3}\b"                                       # codigo de carta ou deck
+    r"|(?<![\d/])1/2(?=[\s\-]*(?:price|off|shipping|dias|days)\b)|\bhalf(?=[\s\-]+(?:price|off|shipping)\b)"
+    r"|\b\d{1,3}\s*%\s*(?:off|desconto)\b|\bsave \d{1,3}\s*%|\bbuy \d+\+?(?=,? (?:get|save)\b)"
+    r"|(?:\bitem|\bno\.|#)\s*\d+|\bship(?:s|ped)? 2(?= you\b)|\bacima de (?:r\$\s*)?\d+|(?:r\$|\$)\s*\d+(?:[.,]\d+)?"
+    r"|\b[1-9]\d*[.,]\d\d\b|\b\d+(?:[.,]\d+)?\s*(?:g|gr|grams?|mm)\b|\b\d[\s\-]*(?:stars?|estrelas?)\b"
+    r"|\b1 of \d{1,2}(?= art)|\b\d{1,3}[\s\-]*(?:cards?|cartas?|anos?|years?)\b")
+_Q_CONTENT_RE = re.compile(rf"(?:(?:\b\d{{1,2}}\s*)?\bx[\s\-]*\d{{1,3}}\)?|\b\d{{1,2}}x\d{{1,3}}|{_Q_NUM}\+?\)?)[\s\-]*{_Q_ADJ}(?:packs|pks|boosters|pacotes)\b"
+    rf"|(?<![\d/#$.,])\b(?![123](?!\d))\d{{1,3}}[\s\-]*{_Q_ADJ}(?:pack|pk|pacote|ct|count)\b")
+_Q_LEFT_RE = re.compile(
+    r"(?<![a-z\d.,/])\d+(?:[.,/]\d+)?(?=(?:un|und|unid|unidades?|pcs|pc|pk|ct|count|x|cx|box(?:es)?|etbs?|bundles?|packs?)?(?![a-z\d]))|(?<![a-z])x\d+\b|½|¼"
+    r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez"
+    r"|double|triple|duo|pair|twin|half|metade|quarter|meia(?![\s\-]*(?:noite|lua)\b))\b")
+
+
+def leftover_quantity(low: str, one_pack: bool = False) -> bool:
+    """Sobrou quantidade que nada explica? `low` = título já sem parcela, estoque, limite e brinde.
+    `one_pack`: o produto é UM pacote, então nenhuma contagem é conteúdo."""
+    text = _Q_EXPLAINED_RE.sub(" ", low)
+    if not one_pack and _Q_HOLDER_RE.search(low):
+        text = _Q_CONTENT_RE.sub(" ", text)                          # "Booster Box 36 Packs": conteúdo
+    return any(m[0].lstrip("x0") != "1" for m in _Q_LEFT_RE.finditer(text))
 # ── fim do bloco igual ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -213,7 +246,7 @@ _PACK_COUNT_RES = tuple(re.compile(p) for p in (
     _N + r"[\s-]+" + PACK_ADJECTIVES + r"(?:packs|boosters)\b",
     r"\b\d{1,3}x(\d{1,3})[\s-]+" + PACK_ADJECTIVES + r"(?:packs?|boosters?)\b",      # "2x24 Sleeved Boosters"
     # singular: "24 Sleeved Booster Pack"; um dígito depois do nome da série é o set ("Base Set 2 Booster Pack")
-    r"(?<![\d/$])(?<!\d[.,])\b(\d{2,3}|(?<!set )(?<!violet )(?<!shield )(?<!moon )(?<!evolution )(?<!series )(?<!vol )(?<!vol\. )\d)[\s-]+"
+    r"(?<![\d/$])(?<!\d[.,])\b(\d{2,3}|(?<!set )(?<!violet )(?<!shield )(?<!moon )(?<!evolution )(?<!megaevolucao )(?<!violeta )(?<!escudo )(?<!series )(?<!vol )(?<!vol\. )\d)[\s-]+"
     + PACK_ADJECTIVES + r"pack\b",
     r"\b(?:box|bag|carton|packs?|boosters?)\s+of\s+" + _NUM + r"\b" + _NOT_PACK_NUM,
     r"\b(?:bag|qty|qtd|quantity|quantidade)\W*" + _NUM + r"\b",
@@ -330,7 +363,7 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
     n = _as_units(m.group(1)) if m else None
     if n and n > 1 and n not in _NOMINAL_PACK_COUNTS:
         return True, None
-    if _LOT_TOKEN_RE.search(low):
+    if _LOT_TOKEN_RE.search(low) or leftover_quantity(low):
         return True, None
     return False, None
 

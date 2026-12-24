@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "scripts")]
@@ -105,3 +106,81 @@ def test_quantidade_nos_tres_caminhos(title, ativo, venda):
     assert _lido(nova) == venda
     guardada, _ = SI.revalidate_stored_records([{"title": title, "is_lot": False, "units_in_lot": None}], reg)
     assert (_lido(guardada[0]) if guardada else None) == venda
+
+
+# Sobra de quantidade (24/12/2026): no fim da leitura, quantidade diferente de 1 sem explicação vai para conferir.
+SOBRA = [
+    "2 Booster Box", "Booster Box 2 Booster Box", "{S} Booster Box 2 Elite Trainer Box", "{S} 2 Booster Bundle",
+    "{S} Booster Box kit 2", "{S} Booster Box com 2", "{S} Booster Box duas", "{S} Booster Box 2un", "{S} Booster Box 2 und",
+    "{S} Booster Box 2pcs", "{S} Booster Box Qty 2", "{S} Booster Box (2)", "{S} Booster Box - 2", "{S} Booster Box x two",
+    "{S} Booster Box x dois", "Two {S} Booster Box", "Double {S} Booster Box", "{S} Booster Box pair", "{S} Booster Box duo",
+    "Meia {S} Booster Box", "{S} Booster Box Half", "½ {S} Booster Box", "0.5 {S} Booster Box", "{S} Booster Box 0,5",
+    "1/4 {S} Booster Box", "{S} Booster Box 1/3", "{S} Quarter Box Booster Box", "{S} Booster Box 50%",
+    "Prismatic Evolutions 2 Elite Trainer Box", "{S} Elite Trainer Box 2 Pack", "{S} Booster Bundle 2-Pack", "{S} Booster Box 2ct",
+    "{S} Booster Box-10", "{S} 2box", "{S} Booster Box 2boxes", "{S} 2ETB", "2x {S} Half Booster Box", "Mega Evolution 2 Booster Box",
+]
+INTEIRO = [
+    "{S} Booster Box 1/2 Price Shipping", "{S} Booster Box 1/2 off", "{S} Booster Box 50% off", "{S} Booster Box",
+    "Megaevolução 3 Booster Pack", "Megaevolução 4 Caos Ascendente Booster Pack Lacrado", "Escarlate e Violeta 9 Booster Box",
+    "{S} Booster Box 2025", "{S} Booster Box 36 Packs", "{S} Booster Pack Buy 2 Get 10% Off", "{S} Booster Pack Buy 2+ Save 5%",
+    "{S} Booster Pack Item 5", "Double Pack Set Volume 3 9 packs", "Starter Deck 23: RED Shanks 18 packs",
+    "{S} Elite Trainer Box [Evolutions 02] 10 cards per pack", "Premium Card Collection -6 assort vol.1-",
+    "Double Pack Set Vol.3 - DP-03", "{S} 10-Card Booster Pack", "{S} Box Coleção Parceiro Inicial - Serie 2", "{S} Booster Box 1/2 dias", "{S} 3 Pack Blister Charmeleon 079 Promo", "{S} Booster Pack Sealed 22.03g 3.75mm", "{S} Booster Pack Ready to ship 2 you", "{S} Booster Pack Frete Gratis acima de 200",
+]
+
+
+@pytest.mark.parametrize("title", SOBRA)
+def test_quantidade_que_sobra_nao_leva_preco_cheio(title):
+    lote, unidades = SI.detect_lot(title.replace("{S}", "Surging Sparks"))
+    assert lote and unidades != 1
+
+
+@pytest.mark.parametrize("title", INTEIRO)
+def test_numero_explicado_continua_com_preco(title):
+    assert SI.detect_lot(title.replace("{S}", "Surging Sparks")) == (False, None)
+
+
+@pytest.mark.parametrize("title", [
+    "Meia Journey Together Booster Box", "Journey Together Booster Box Half", "Journey Together ½ Booster Box",
+    "Journey Together Booster Box 0,5", "0.5 Journey Together Booster Box", "1/4 Journey Together Booster Box",
+    "Journey Together Booster Box 1/3", "Journey Together Quarter Box",
+])
+def test_parte_da_caixa_na_compra(title):
+    assert S.fake_or_partial(title)[0] == "parte_do_produto"
+
+
+@pytest.mark.parametrize("title", ["Booster Box Journey Together 1/2 Price Shipping", "Booster Box 1/2 off",
+                                   "Booster Box Half Price Shipping", "Booster Box Meia Noite",
+                                   "(PT-BR) Blister Lycanroc Meia-Noite",
+                                   "Booster Box 1/2 dias", "Caixa completa, não vendo metade"])
+def test_meia_de_frete_ou_nome_nao_e_meia_caixa(title):
+    assert S.fake_or_partial(title) is None
+
+
+def test_oferta_ativa_recusada_por_quantidade_aparece_no_log(capsys):
+    sku = next(k for k in REGS[False] if k.id == "ssp-booster-box-en")
+    item = {"title": "Surging Sparks 2 Booster Box", "price": {"value": "200.00"},
+            "itemWebUrl": "https://www.ebay.com/itm/123456789012"}
+
+    class Cliente:
+        def search(self, *a, **k):
+            return [item, {**item, "title": "Surging Sparks 2 Booster Box PSA"}]
+
+    entries, _ = BE.build_reference([sku], {}, Cliente(), "pokemon")
+    out = capsys.readouterr().out
+    assert entries[sku.id]["status"] != "ok" and "lotes_a_conferir" not in entries[sku.id]
+    assert out.count("conferir:") == 1 and "Surging Sparks 2 Booster Box https://www.ebay.com/itm/123456789012" in out
+
+
+@pytest.mark.parametrize("set_name", sorted({e["set"] for e in yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "sku_registry.yaml").read_text(encoding="utf-8"))["skus"] if e.get("set")}))
+def test_quantidade_que_sobra_vale_para_todo_set(set_name):
+    for title in SOBRA:
+        lido = SI.detect_lot(title.replace("{S}", set_name))
+        assert lido[0] and lido[1] != 1, title.replace("{S}", set_name)
+
+
+@pytest.mark.parametrize("title", ["Surging Sparks 2 Booster Box", "Surging Sparks Booster Box Qty 2", "Double Surging Sparks Booster Box",
+                                   "Surging Sparks Booster Box 50%"])
+def test_quantidade_que_sobra_na_compra_vai_para_conferir(title):
+    assert S.title_doubt(title, next(k for k in REGS[False] if k.id == "ssp-booster-box-en"))
