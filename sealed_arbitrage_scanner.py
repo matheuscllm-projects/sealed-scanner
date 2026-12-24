@@ -220,6 +220,17 @@ def only_the_card(title: str) -> bool:
     return bool(_ONLY_CARD_RE.search(" ".join(low.split())))
 
 
+# Frase de propaganda ou de idioma com "only" perto de carta: pode ser a caixa lacrada.
+_AD_ONLY_RE = re.compile(
+    r"\bonly (?:way|chance|place|time)\b|\b(?:only|just) (?:the )?best\b(?: cards?\b)?"
+    r"|\b(?:so|somente|apenas) cartas (?=(?:em )?ingles)")
+
+
+def only_in_ad(title: str) -> bool:
+    """O "only" que faria do anúncio só a carta está apenas na propaganda: na compra, conferir."""
+    return only_the_card(title) and not only_the_card(_AD_ONLY_RE.sub(" , ", plain_lower(title)))
+
+
 def looks_like_single_card(title: str) -> bool:
     """True se o título tem sinal forte de carta avulsa (single), fora do escopo.
 
@@ -230,7 +241,7 @@ def looks_like_single_card(title: str) -> bool:
     norm = normalize(title)
     if any(tok in norm for tok in _SINGLE_CARD_TOKENS):
         return True
-    if _PROMO_SINGLE_RE.search(norm) or only_the_card(title):
+    if _PROMO_SINGLE_RE.search(norm) or (only_the_card(title) and not only_in_ad(title)):
         return True
     if CARD_NUMBER_RE.search(title):  # 'NNN/NNN' — a barra some na normalização
         return True
@@ -350,7 +361,8 @@ _NOT_QUANTITY_RE = re.compile(
     r"|\b(?:em|ate|parcel\w*)\s+(?:(?:em|ate)\s+)*\d{1,2}\s*x\b(?!\s*(?:sleeved|booster|pack|blister|pacote))"
     r"|\b\d+\s+(?:\w+\s+)?(?:disponive(?:l|is)|em estoque|left|remaining)\b|\b\d+\s+(?:available|in stock)\b"
     r"|\b(?:op|eb|prb|st|sv|me)(?:-?\d{1,2}|\s+\d{1,2}(?![\s-]+" + PACK_ADJECTIVES +
-    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b|\btwo legends\b")
+    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b|\btwo legends\b"
+    r"|\b(?:art|complete|full|my) collection\b")      # fala da coleção, não do produto "Premium Collection"
 
 
 def quantity_text(title: str) -> str:
@@ -393,6 +405,8 @@ def title_doubt(title: str, sku) -> str | None:
     ptype = (sku.product_type or "").lower()
     if _PRESALE_RE.search(norm):
         return "Título fala em pré-venda ou encomenda: o produto só chega depois, e o preço pode mudar até lá"
+    if only_in_ad(title):
+        return "Título usa \"only\"/\"apenas\" perto de carta: pode ser só a carta, e não a caixa lacrada"
     if _DEFECT_RE.search(norm):
         return "Título fala em caixa amassada ou com defeito: vale menos que a referência"
     if not re.search(r"\b(?:case|display)\b", ptype):

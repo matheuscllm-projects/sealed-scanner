@@ -510,3 +510,44 @@ def test_titulo_e_vendedor_que_comecam_com_igual_ficam_texto(tmp_path):
 def test_todo_comeco_de_formula_ganha_apostrofo_no_csv(texto):
     from sealed_arbitrage_scanner import _csv_text
     assert _csv_text(texto) == "'" + texto and _csv_text("Booster Box") == "Booster Box"
+
+
+# ── 24/12: P1 antigos de lote e "only" em propaganda ─────────────────────────────────
+@pytest.mark.parametrize("title", [
+    "Journey Together 2x24 Sleeved Boosters", "Journey Together 2X24 Sleeved Booster Packs",
+    "Journey Together 24 Sleeved Booster Pack", "Journey Together 6 Sleeved Booster Pack",
+    "Journey Together 24 Sleeved Booster Packs - Complete Art Collection",
+    "Journey Together x24 Sleeved Booster Packs Full Art Collection",
+])
+def test_lote_que_passava_por_um_pacote_vai_para_conferir(title):
+    assert SI.detect_lot(title) in ((True, None), (True, 24))
+    row = _classifica(title, 20.0, {"jtg-blister-1pack": 8.0})
+    assert (row.deal_confidence, row.bucket, row.us_price_usd, row.sku_id) == ("YELLOW", "review_required", None, "")
+
+
+@pytest.mark.parametrize("title", [
+    "Pokemon Base Set 2 Booster Pack", "Scarlet & Violet 9 Sleeved Booster Pack", "One Piece OP-10 Sleeved Booster Pack",
+    "Journey Together Booster Box 2x18 Packs", "Mega Latias Premium Collection 4 Booster Packs", "Journey Together 1 Sleeved Booster Pack",
+])
+def test_numero_do_nome_ou_do_conteudo_nao_vira_lote(title):
+    assert SI.detect_lot(title) == (False, None)
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box - the only way to get these promo cards", "Mega Latias ex Box - Only the best cards inside",
+    "Mega Latias ex Box Apenas Cartas em Ingles",
+])
+def test_only_em_propaganda_vai_para_conferir_e_nao_vira_referencia(title):
+    row = _classifica(title)
+    assert (row.deal_confidence, row.bucket, row.sku_id) == ("YELLOW", "review_required", "mega-latias-box")
+    assert "só a carta" in row.main_risk
+    assert SI.only_the_card(title)                                   # na venda e no anúncio ativo segue fora do preço
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box - Only the best cards inside - Jumbo Card Only", "Only the Mega Latias Jumbo Card - ex Box",
+    "Mega Latias ex Box Apenas a Carta Jumbo em Ingles",
+])
+def test_so_a_carta_continua_fora_mesmo_com_propaganda(title):
+    row = _classifica(title)
+    assert (row.deal_confidence, row.reject_reason) == ("RED", "nao_e_selado")

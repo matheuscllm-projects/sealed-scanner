@@ -121,6 +121,10 @@ _PACK_COUNT_RES = tuple(re.compile(p) for p in (
     _N + r"[\s-]*(?:ct|count|pcs|pk)\b",
     _N + r"[\s-]*pack\b",
     _N + r"[\s-]+" + PACK_ADJECTIVES + r"(?:packs|boosters)\b",
+    r"\b\d{1,3}x(\d{1,3})[\s-]+" + PACK_ADJECTIVES + r"(?:packs?|boosters?)\b",      # "2x24 Sleeved Boosters"
+    # singular: "24 Sleeved Booster Pack"; um dígito depois do nome da série é o set ("Base Set 2 Booster Pack")
+    r"(?<![\d/$])(?<!\d[.,])\b(\d{2,3}|(?<!set )(?<!violet )(?<!shield )(?<!moon )(?<!evolution )(?<!series )(?<!vol )(?<!vol\. )\d)[\s-]+"
+    + PACK_ADJECTIVES + r"pack\b",
     r"\b(?:box|bag|carton|packs?|boosters?)\s+of\s+" + _NUM + r"\b" + _NOT_PACK_NUM,
     r"\b(?:bag|qty|qtd|quantity|quantidade)\W*" + _NUM + r"\b",
     r"\b(?:packs|boosters)[\s\-–—:,(]*" + _NUM + r"\b" + _NOT_PACK_NUM,

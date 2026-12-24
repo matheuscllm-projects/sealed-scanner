@@ -9,6 +9,10 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
 - **Só a carta.** "Jumbo Card \*\*ONLY\*\*" e "Jumbo Card Only English" saem da caixa lacrada na compra, na
   venda e no anúncio ativo. "with Jumbo Card - Only at Target" continua sendo a caixa.
 - **Two Legends.** O nome da coleção de One Piece não é mais lido como quantidade dois.
+- **Lote.** "2x24 Sleeved Boosters", "24 Sleeved Booster Pack" e "24 Sleeved Booster Packs - Complete Art Collection"
+  não valem mais por 1 pacote: na compra saem "conferir", sem preço.
+- **"Only" em propaganda.** "Booster Box - the only way to get these promo cards" sai "conferir" na compra, em vez de ser
+  descartada como carta. Na venda e no anúncio ativo continua fora da referência.
 - **Planilha.** Título ou vendedor que começa com "=" é gravado como texto, nunca como fórmula. No CSV,
   texto que começa com "=", "+", "-" ou "@" ganha um apóstrofo na frente.
 
