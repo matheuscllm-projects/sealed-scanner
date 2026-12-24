@@ -381,8 +381,8 @@ def several_packs_for_one(title: str, sku) -> bool:
     if not (ptype.endswith("booster pack") or ptype == "vintage pack"
             or (ptype == "blister" and sku.pack_count == 1)):
         return False
-    from lib.sold_importers import detect_lot, pack_counts   # tardio: sold_importers importa este módulo
-    clean = quantity_text(title)
+    from lib.sold_importers import detect_lot, drop_neutral, pack_counts   # tardio: sold_importers importa este módulo
+    clean = quantity_text(drop_neutral(title))
     return (detect_lot(title)[0] or any(n > 1 for _, n in pack_counts(clean))
             or any(int(m.group(1)) > 1 for m in _PACK_UNITS_RE.finditer(normalize(clean))))
 

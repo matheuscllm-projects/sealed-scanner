@@ -5,6 +5,11 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
 
 ## 2026-12-24 — regressões da correção de preço e texto do vendedor
 
+- **Quantidade no título: só uma forma de lote divide o preço.** Formas aceitas: número no começo do título junto do
+  produto ("2 Surging Sparks Booster Boxes"), "2x", "x2", "x 10 Packs", "lot of", "set of", "lote de". Outro número ao
+  lado de caixa, ETB, bundle ou pacote deixa a venda fora da mediana ("Booster Box - 2 Boxes", "only 2 boxes",
+  "Series 8 Booster Boxes", "1/2 Booster Box"). Estoque ("3 boxes in stock"), limite por cliente ("Max 2 Boxes Per
+  Customer") e brinde não são quantidade: valem uma unidade. A regra é a mesma do ptbr-sealed-scanner.
 - **Quantidade depois de vírgula.** "Journey Together,24 Sleeved Boosters" volta a ser lote.
 - **Só a carta.** "Jumbo Card \*\*ONLY\*\*" e "Jumbo Card Only English" saem da caixa lacrada na compra, na
   venda e no anúncio ativo. "with Jumbo Card - Only at Target" continua sendo a caixa.

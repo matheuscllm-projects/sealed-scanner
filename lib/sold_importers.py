@@ -61,6 +61,97 @@ DIGITAL_TERMS = ("code card", "code cards", "online code", "e delivery", "email 
 # Aberto/usado em EN. Whole-word.
 USED_TOKENS_EN = ("opened", "open box", "empty box", "box only", "no packs", "damaged")
 
+# ── QUANTIDADE: bloco IGUAL em ptbr-sealed-scanner e sealed-arbitrage-scanner (mude nos dois) ──────────
+# Só uma FORMA DE LOTE divide o preço: número no começo do título junto do produto, "2x", "x2", "lot/set of",
+# "lote (de) 2". Estoque, limite por cliente e brinde saem do texto antes da leitura. Qualquer outro número ao
+# lado de caixa, ETB, bundle ou pacote é dúvida: conferir, sem preço.
+_Q_WORDS = {w: n for n, words in enumerate(
+    ("one um uma", "two dois duas", "three tres", "four quatro", "five cinco", "six seis", "seven sete", "eight oito",
+     "nine nove", "ten dez", "eleven onze", "twelve doze"), start=1) for w in words.split()}
+_Q_ADJ = (r"(?:(?:new|sealed|unopened|factory|loose|single|individual|original|sleeved|booster|mini|english|pokemon|tcg|"
+          r"portuguese|brazilian|elite|trainer|lacrad[oa]s?|nov[oa]s?|de)[\s\-,]+){0,6}")
+_Q_BOX = r"(?:boxes|displays|bundles|blisters|etbs|tins|decks|caixas)"
+_Q_PACK = r"(?:packs|pks|boosters|pacotes|pacotinhos)"
+_Q_ONE = r"(?:box|display|bundle|blister|etb|tin|deck|caixa|packs?|boosters?|pacotes?|pacotinhos?)"
+_Q_NUM = r"(?<![\d/#$])(?<!\d[.,])(?<!op-)(?<!eb-)(?<!rb-)(?<!st-)(?<!sv-)(?<!me-)\b(?!151\b)(\d{1,3})\b(?![.,/]\d)"
+_Q_STOCK = r"(?:available|in stock|left|remaining|disponive(?:l|is)|em estoque|restantes?)"
+_Q_LEAD = r"^\W*(?:(?:pokemon|tcg|new|sealed|lacrad[oa]s?)\W+)*"
+_Q_LEAD_LOT_RE = re.compile(                      # "2 Booster Boxes", "10 Surging Sparks Booster Packs"
+    rf"{_Q_LEAD}(?!151\b)(\d{{1,3}})\b(?![.,/]\d)\)?[\s\-]+(?!packs?\b(?! ))(?:(?!\d)[\w'&.:]+[\s\-–,:]+){{0,8}}?(?P<nome>{_Q_BOX}|{_Q_PACK})\b")
+_Q_LOT_RES = (
+    _Q_LEAD_LOT_RE,
+    re.compile(r"\b(\d{1,3})\s*x(?![a-z]*\d)"), re.compile(r"\bx[\s\-(]*(\d{1,3})\b"),                       # "2x", "x 10"
+    re.compile(r"\bx(\d{1,3})(?=[a-z])"),
+)
+_Q_NAMED_LOT_RES = (                              # a palavra lote está escrita: vence o aviso de estoque
+    re.compile(r"\b(?:lots?|lotes?|sets?|kits?|bundles?)\s+(?:of|de|com|with)\s*\(?(\d{1,3})\b"),
+    re.compile(r"\b(?:lots?|lotes?)\s*\(?(\d{1,3})\b"),                                                      # "Lote 2 caixas"
+    re.compile(rf"\b(\d{{1,3}})[\s\-]+{_Q_ADJ}(?:{_Q_BOX}|{_Q_ONE})\s+(?:art\s+)?(?:set|lots?|lotes?)\b"),   # "18 Booster Pack Lot"
+)
+_Q_LIMIT_RE = re.compile(
+    rf"\(?\b(?:(?:max(?:imum|imo)?|limit(?:ed|e|ado)?)\b[\s.:]*(?:(?:of|to|de|a)\s+)?\d{{1,3}}\b(?:[\s\-]+{_Q_ADJ}(?:{_Q_BOX}|{_Q_ONE})\b)?"
+    r"(?:\s*(?:per|por|/)\s*\w+)?"
+    rf"|\d{{1,3}}(?:[\s\-]+{_Q_ADJ}(?:{_Q_BOX}|{_Q_ONE}))?\s*(?:per|por)\s+(?:customer|person|household|buyer|order|cliente|pessoa|pedido))\b\)?")
+_Q_STOCK_RE = re.compile(
+    rf"\(?\b(?:(?:only|just|last|apenas|so)\s+)?(?:x\s*)?(\d{{1,4}})\+?\s*(?:x\s*)?(?:{_Q_ADJ}(?:{_Q_BOX}|{_Q_ONE})\s+)?(?P<p>{_Q_STOCK})\b\)?"
+    rf"|\b(?:restam?|{_Q_STOCK}|stock|estoque)\s*:?\s*(\d{{1,4}})\b(?!\s*x\b)(?:\s*{_Q_ADJ}(?:{_Q_BOX}|{_Q_ONE})\b)?")
+_Q_WITH = r"(?:\bw/|\b(?:with|com|plus|and|mais|e|includes?|including|inclui)\b|\+|&)"
+_Q_FREE = r"(?:promo|promocional|free|bonus|gift|gratis|(?:de )?brinde)"
+_Q_GIFT_RE = re.compile(
+    rf"{_Q_WITH}\s*(?:\d{{1,2}}\s*x?\s+)?{_Q_ADJ}(?:{_Q_FREE}\s+{_Q_ADJ}(?:packs?|boosters?|pacotes?)|(?:packs?|boosters?|pacotes?)\s+{_Q_FREE})\b"
+    rf"|\b{_Q_FREE}[\s:]+\d{{1,2}}\s+{_Q_ADJ}(?:packs?|boosters?|pacotes?)\b(?:\s+(?:included|inclus[oa]s?))?")
+_Q_LOOSE_BOX_RE = re.compile(rf"{_Q_NUM}\+?\)?[\s\-]+{_Q_ADJ}{_Q_BOX}\b")
+_Q_LOOSE_PACK_RE = re.compile(rf"{_Q_NUM}\+?\)?[\s\-]*{_Q_ADJ}{_Q_PACK}\b")
+# Produto que vem com pacotes: "36 Packs" ao lado dele descreve o conteúdo, e quem confere é detect_lot.
+_Q_HOLDER_RE = re.compile(r"\b(?:box|caixa|display|bundle|etb|elite|blister|tin|collection|colecao|kit|deck|build|case|art set|double pack)\b")
+_Q_HALF_RE = re.compile(r"½|(?<![\d/])1\s*[/⁄∕]\s*2(?![\d/])")
+_Q_CONTENT_DOUBT_RES = (                          # contagem de pacotes que o produto não explica
+    re.compile(rf"\b\d{{1,3}}\s*/\s*\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\b"),                                       # "18/36 Packs"
+    re.compile(rf"\b\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\s*(?:&|\+|/|and|plus|e|mais)\s*x?\s*\d{{1,3}}\s*{_Q_ADJ}{_Q_PACK}\b"),   # "x 6 Packs & x 6 Packs"
+    re.compile(rf"\b(?:box|etb|display|caixa|bundle)\b.*\bx\s*1\s+{_Q_ADJ}(?:packs?|boosters?|pacotes?)\b"),   # "Booster Box x 1 Pack"
+    re.compile(rf"\b(?:etb|elite trainer box)\b.*\b(?:1[2-9]|[2-9]\d|\d{{3}})\s+{_Q_ADJ}{_Q_PACK}\b"),         # "ETB x 36 Packs"
+    re.compile(rf"\bbooster box\b(?! case).*?(?<![\d/])\b(?:[2-9]|1\d)\s+{_Q_ADJ}{_Q_PACK}\b"),               # "Booster Box 18 Packs"
+)
+_Q_WORD_RE = re.compile(rf"\b({'|'.join(_Q_WORDS)})(?=\)?[\s\-]+{_Q_ADJ}(?:{_Q_BOX}|{_Q_PACK})\b)")
+
+# Número que faz parte do nome ou do código da coleção ("SV-09"), nunca quantidade.
+_Q_NAME_RE = re.compile(r"\b500(?= years\b)|(?<=\bazure sea's )seven\b|(?<=\bazure seas )seven\b|(?<=\bvol )\d{1,2}\b(?!/)|(?<=\bvol\. )\d{1,2}\b(?!/)"
+                        r"|(?<=\bvolume )\d{1,2}\b(?!/)|\b(?:op|eb|prb|rb|st|sv|me)-?\d{1,2}(?:\.\d)?\b")
+_Q_PAY_RE = re.compile(                            # parcela: "em 6x", "10x sem juros", "12x de 5,00"
+    r"\b\d{1,2}\s*x\s*(?:(?:de\s+)?(?:r\$|\d+,\d\d\b)|de\s+\d|s/|(?:sem|com)\s+juros|no\s+cartao)"
+    r"|\b(?:em|ate|parcel\w*)\s+(?:(?:em|ate)\s+)*\d{1,2}\s*x\b(?!\s*(?:sleeved|booster|pack|blister|pacote))")
+
+
+def drop_neutral(title: str) -> str:
+    """Título minúsculo, sem acento, com "two packs" em algarismo e sem estoque, limite por cliente e brinde.
+    O número de uma forma de lote nunca sai: em "Lot of 2 Booster Boxes left" só sai o "left"; em "2 boxes left!"
+    no começo do título e em "x10 available" ficam os dois, e loose_quantity os vê como dúvida."""
+    low = unicodedata.normalize("NFD", (title or "").lower())
+    low = "".join(c for c in low if not unicodedata.combining(c)).replace("×", " x ")
+    low = " ".join(low.translate(str.maketrans("[]{}–—", "()()--")).split())
+    low = _Q_NAME_RE.sub("", _Q_PAY_RE.sub(" ", low.replace("\u2019", "'")))
+    low = _Q_WORD_RE.sub(lambda m: str(_Q_WORDS[m[1]]), low)
+    low = _Q_LIMIT_RE.sub(" ", _Q_GIFT_RE.sub(" ", low))
+    named, lots = ({m.start(1) for rx in rxs for m in rx.finditer(low)} for rxs in (_Q_NAMED_LOT_RES, _Q_LOT_RES))
+
+    def stock(m) -> str:
+        pos = m.start(1) if m[1] else m.start(3)
+        return " " if pos not in named | lots else m[0].replace(m["p"], " ") if m["p"] and pos in named else m[0]
+    return " ".join(_Q_STOCK_RE.sub(stock, low).split())
+
+
+def loose_quantity(low: str) -> bool:
+    """Há número ao lado do produto fora de uma forma de lote, ou "1/2" num título de caixa? `low` = drop_neutral(título)."""
+    lots = {m.start(1) for rx in _Q_LOT_RES + _Q_NAMED_LOT_RES for m in rx.finditer(low)}
+    holder = _Q_HOLDER_RE.search(low)
+    loose = [*_Q_LOOSE_BOX_RE.finditer(low), *(() if holder else _Q_LOOSE_PACK_RE.finditer(low))]
+    return bool(any(rx.search(low) for rx in _Q_CONTENT_DOUBT_RES)
+                or any(int(m[1] or m[3]) > 1 for m in _Q_STOCK_RE.finditer(low))       # "3 boxes left!" abrindo o título
+                or any(int(m[1]) > 1 and m.start(1) not in lots for m in loose)
+                or _Q_HALF_RE.search(low) and (holder or re.search(rf"\b{_Q_BOX}\b", low)))
+# ── fim do bloco igual ─────────────────────────────────────────────────────────────────────────────────
+
+
 # ── lote ──────────────────────────────────────────────────────────────────
 _NUM_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
               "nine": 9, "ten": 10}
@@ -91,11 +182,10 @@ _PAIR_RE = re.compile(r"\bpair of\b")
 # contagem (a venda fica FORA da mediana — nunca chute).
 _PACKS_PLURAL_RE = re.compile(r"\b" + _NUM + r"\s+packs\b")
 # "(x6) Packs" / "(x6 Packs)" / "x6 packs": contagem de PACKS. Com recipiente no título
-# (Booster Bundle/ETB/Box/Blister/Tin) é o conteúdo dele, não N unidades; sem recipiente
-# é dúvida (lote de packs?) -> fora da mediana.
+# (Booster Bundle/ETB/Box/Blister/Tin) é o conteúdo dele, não N unidades; sem recipiente são N pacotes;
+# em caixa de coleção ou deck é dúvida -> fora da mediana.
 _X_PACKS_PATTERNS_IDX = (7, 8)    # "x3" e "(2)/(x2)" em _LOT_QTY_PATTERNS
 _PACKS_AFTER_RE = re.compile(r"\s*\)?\s*packs\b")   # plural: "x4 Booster Pack" é lote de 4
-_CONTAINER_RE = re.compile(r"\b(?:bundle|box|etb|elite|blister|tin|collection)\b")
 # "Mini Tin Display 10 Tins Included": conteúdo do display, não 10 unidades.
 _INCLUDED_AFTER_RE = re.compile(r"\s*\)?\s*included\b")
 # ... mas só quando o contado é CONTEÚDO (lata, pacote, carta); "2 Boxes Included" é
@@ -195,9 +285,12 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
     """(is_lot, units_in_lot). units None = lote SEM contagem legível (fica fora da
     mediana). Na dúvida entre lote e descrição do produto ("2 packs"), devolve
     (True, None): a venda é descartada, nunca chutada."""
-    low = quantity_text(title)
+    raw = drop_neutral(title)
+    low = quantity_text(raw)
     if not low.strip():
         return False, None
+    if loose_quantity(raw):
+        return True, None                        # número fora de uma forma de lote: conferir
     several = _several_packs(low)
     multiples: dict[int, int] = {}      # posição do número -> unidades
     for idx, pat in enumerate(_LOT_QTY_PATTERNS):
@@ -211,13 +304,18 @@ def detect_lot(title: str) -> tuple[bool, int | None]:
                     and _included_content(low, low[m.start(1):m.end()])):
                 continue
             if idx in _X_PACKS_PATTERNS_IDX and _PACKS_AFTER_RE.match(after):
-                if _CONTAINER_RE.search(low):
+                if re.search(r"\b(?:booster box|bundle|etb|elite|blister|tin)\b", low):
                     continue
-                return True, None
+                if _Q_HOLDER_RE.search(low):         # "Starter Deck x 10 Packs", "Illustration Box x 10 Packs"
+                    return True, None
             # "***5 boxes***": destaque de ESTOQUE do anúncio, não N unidades vendidas.
             if low[:m.start(1)].rstrip().endswith("*"):
                 return True, None
             multiples[m.start(1)] = units
+    lead = _Q_LEAD_LOT_RE.match(low)
+    if lead and int(lead[1]) > 1 and (re.fullmatch(_Q_BOX, lead["nome"]) or not _Q_HOLDER_RE.search(low)):
+        # "2 Surging Sparks Booster Boxes", "10 Surging Sparks Booster Packs"
+        multiples[lead.start(1)] = int(lead[1])
     pair = _PAIR_RE.search(low)
     if pair:
         multiples[pair.start()] = 2
@@ -288,7 +386,9 @@ def _gate(title: str, norm: str, t: dict, foreign: dict | None) -> bool:
     if not any(_has(norm, x) for x in t["set_terms"]):
         return False
     if not any(_has(norm, x) for x in t["type_terms"]):
-        return False
+        one = re.sub(r"\b(box|bundle|blister|etb|tin|display|pack)(?:es|s)\b", r"\1", norm)      # "2 Booster Boxes"
+        if one == norm or not any(_has(one, x) for x in t["type_terms"]) or not detect_lot(title)[0]:
+            return False
     if non_en_marker(title) != "none":
         return False
     if any(_has(norm, u) for u in GRADED_TERMS + DIGITAL_TERMS):

@@ -292,7 +292,9 @@ VARIOS_PACOTES = [
 
 @pytest.mark.parametrize("title", VARIOS_PACOTES)
 def test_venda_com_varios_pacotes_e_lote_sem_unidade(title):
-    assert SI.detect_lot(title) == (True, None)
+    # número no começo do título junto dos pacotes é forma de lote: 24 unidades
+    no_comeco = title in ("24-Sleeved Booster Packs Journey Together", "(24) Journey Together Sleeved Booster Packs")
+    assert SI.detect_lot(title) == (True, 24 if no_comeco else None)
 
 
 @pytest.mark.parametrize("title", VARIOS_PACOTES + [

@@ -205,20 +205,20 @@ def test_veto_cede_ao_nome_do_proprio_sku(skus):
     ("Pokemon TCG Prismatic Evolutions Booster Bundle - Factory Sealed/New (x6 Packs)", (False, None)),
     ("Pokemon TCG Destined Rivals 4 Booster Pack Art Set NEW & SEALED", (True, 4)),
     ("Pokemon Scarlet and Violet Paradox Rift Sleeved Booster Pack Art Set ( 4 packs)", (True, 4)),
-    ("Pokemon Scarlet & Violet Obsidian Flames Booster Pack Set 3 Packs New Sealed", (True, 3)),
+    ("Pokemon Scarlet & Violet Obsidian Flames Booster Pack Set 3 Packs New Sealed", (True, None)),   # número solto: conferir
     ("Pokemon TCG: Scarlet and Violet Obsidian Flames Booster Pack Two Packs", (True, None)),
     ("Salamence ex & Reshiram ex Premium Collection ***5 boxes***", (True, None)),
     ("2-Pokemon Ascended Heroes ETB Elite Trainer Boxes READ", (True, 2)),
-    ("Pokemon 151 Mini Tin Display 10 Tins Included Sealed", (False, None)),
-    ("Pokemon Surging Sparks Booster Box - 2 Boxes Included", (True, 2)),
+    ("Pokemon 151 Mini Tin Display 10 Tins Included Sealed", (True, None)),
+    ("Pokemon Surging Sparks Booster Box - 2 Boxes Included", (True, None)),
     ("Pokemon Booster Bundle 6 Packs Included Sealed", (False, None)),
-    ("Pokemon Ascended Heroes Mini Tin Clefairy 2 Tins Included Sealed", (True, 2)),
+    ("Pokemon Ascended Heroes Mini Tin Clefairy 2 Tins Included Sealed", (True, None)),
     # bons que não podem mudar
     ("Pokemon TCG Prismatic Evolutions Booster Bundle 6 Packs", (False, None)),
     ("Pokemon TCG: Scarlet and Violet Paradox Rift x4 Booster Pack Sealed", (True, 4)),
     ("Pokemon * Twilight Masquerade * SV06 Booster Pack (x4) Art Set New Sealed", (True, 4)),
     ("Pokemon TCG: Ascended Heroes Factory Sealed Booster Bundle Box (X3)", (True, 3)),
-    ("Pokemon Booster Pack (x6 Packs) Surging Sparks", (True, None)),   # sem recipiente: dúvida
+    ("Pokemon Booster Pack (x6 Packs) Surging Sparks", (True, 6)),   # sem recipiente: "x6" é lote
 ])
 def test_detect_lot_auditoria(title, esperado):
     assert SI.detect_lot(title) == esperado
