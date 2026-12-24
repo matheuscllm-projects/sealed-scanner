@@ -3,6 +3,13 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-24 — regressões da correção de preço e texto do vendedor
+
+- **Quantidade depois de vírgula.** "Journey Together,24 Sleeved Boosters" volta a ser lote.
+- **Só a carta.** "Jumbo Card \*\*ONLY\*\*" e "Jumbo Card Only English" saem da caixa lacrada na compra, na
+  venda e no anúncio ativo. "with Jumbo Card - Only at Target" continua sendo a caixa.
+- **Two Legends.** O nome da coleção de One Piece não é mais lido como quantidade dois.
+
 ## 2026-12-23 — quatro erros de preço
 
 - **Caixa de pacotes contada como um pacote.** "24 Sleeved Boosters" agora é lote, como

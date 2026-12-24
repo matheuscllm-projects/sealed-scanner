@@ -116,7 +116,7 @@ def _included_content(low: str, counted: str) -> bool:
 # Contagem de PACOTES no título de pacote ou blister, antes ou depois do nome: "24 Sleeved Boosters",
 # "Sleeved Booster Packs 24ct Box", "Booster Packs - 24", "Mini Booster Pack Bag 50".
 _NOT_PACK_NUM = r"(?![.,/]\d|\s*(?:%|cards?\b|cartas?\b|left\b|available\b|remaining\b|in stock\b|years?\b|anos\b))"
-_N = r"(?<![\d.,/$])\b" + _NUM
+_N = r"(?<![\d/$])(?<!\d[.,])\b" + _NUM   # "4,24" é decimal; ",24 Boosters" é contagem
 _PACK_COUNT_RES = tuple(re.compile(p) for p in (
     _N + r"[\s-]*(?:ct|count|pcs|pk)\b",
     _N + r"[\s-]*pack\b",

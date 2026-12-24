@@ -174,7 +174,8 @@ _EXTRA_CARD = r"(?:jumbos?|promos?|oversized?|giant)"
 _ANY_CARD = rf"(?:{_EXTRA_CARD}|cards?|cartas?)"
 _OTHER_ONLY_RE = re.compile(
     r"\b(?:english|eng|en|ingles)(?: (?:cards|version|language|edition))? ?\W? ?only\b"
-    rf"|\b(?:only|just|so|somente|apenas) (?:in |em )?(?:english|ingles)\b(?! {_ANY_CARD}\b)"
+    rf"|(?P<depois>\b(?:only|just|so|somente|apenas)[ *]+(?:in |em )?(?:english|ingles)\b(?! {_ANY_CARD}\b)"
+    r"|\bonly (?:(?:available|sold) (?:at|in|from)|at)\b)"
     rf"|\b(?:not|nao|nao e) {_ONLY}\b"
     rf"|\b{_ONLY} (?:us|r)?\$ ?\d[\d.,]*")
 _STOCK_LEFT = r"(?:left|remaining|available|in stock|more|per|restantes?|disponive(?:l|is)|em estoque)"
@@ -187,8 +188,8 @@ _BRINGS_CARD_RE = re.compile(r"\b(?:with|com|includes?|including|inclui)\b|\b[wc
 _CARD_NAME = (r"(?:(?!(?:box|etb|elite|tin|bundle|blister|pack|booster|collection|with|w|at|in|on|for|from|has|"
               r"left|available|released|arrived)\b)\w+[ -]){0,4}?")
 _ONLY_CARD_RE = re.compile(
-    rf"\b{_ANY_CARD} ?\W? ?(?:only|somente|apenas)\b"
-    rf"|(?<!with )(?<!includes )(?<!com )\b{_ONLY}[ :-]+(?:{_CARD_NAME}(?:{_EXTRA_CARD}|card|carta)"
+    rf"\b{_ANY_CARD}\W*(?:only|somente|apenas)\b"
+    rf"|(?<!with )(?<!includes )(?<!com )\b{_ONLY}[ *:-]+(?:{_CARD_NAME}(?:{_EXTRA_CARD}|card|carta)"
     rf"|(?:(?:the|as|os) {_CARD_NAME})?(?:cards|cartas))\b")   # "Only English Cards" é idioma
 
 
@@ -210,7 +211,12 @@ def drop_stock(title: str) -> str:
 
 def only_the_card(title: str) -> bool:
     """O anúncio vende só a carta que veio na caixa."""
-    low = _OTHER_ONLY_RE.sub(" , ", drop_stock(title))
+    low = drop_stock(title)
+    brings = _BRINGS_CARD_RE.search(low)
+    # "Jumbo Card Only English/at Target", sem separador nem "with", é ambíguo: conta como carta.
+    low = _OTHER_ONLY_RE.sub(
+        lambda m: m.group(0) if m["depois"] and not brings
+        and re.search(rf"\b{_ANY_CARD}[ *]*$", low[:m.start()]) else " , ", low)
     return bool(_ONLY_CARD_RE.search(" ".join(low.split())))
 
 
@@ -335,7 +341,7 @@ _LOT_RE = re.compile(
     r"(?! (?:disponiveis|em estoque))")
 _BOOSTER_COUNT_RE = re.compile(r"\b(\d+) (?:boosters|packs|pacotes|pacotinhos|envelopes)\b")   # plural: "Vol. 2 Booster Box"
 _MIN_PACKS_IN_BOX = 24   # One Piece; Pokémon tem 36
-# Números que não são quantidade do anúncio: parcela, estoque, código de coleção e o set 151.
+# Números que não são quantidade do anúncio: parcela, estoque, código de coleção e os sets 151 e Two Legends.
 # "SV 24 Sleeved Boosters" (código solto, seguido de plural) continua sendo contagem.
 PACK_ADJECTIVES = (r"(?:(?:mini|sleeved|factory|sealed|new|english|unopened|individual|loose|pokemon|tcg|booster)"
                    r"[\s-]+){0,5}")
@@ -344,7 +350,7 @@ _NOT_QUANTITY_RE = re.compile(
     r"|\b(?:em|ate|parcel\w*)\s+(?:(?:em|ate)\s+)*\d{1,2}\s*x\b(?!\s*(?:sleeved|booster|pack|blister|pacote))"
     r"|\b\d+\s+(?:\w+\s+)?(?:disponive(?:l|is)|em estoque|left|remaining)\b|\b\d+\s+(?:available|in stock)\b"
     r"|\b(?:op|eb|prb|st|sv|me)(?:-?\d{1,2}|\s+\d{1,2}(?![\s-]+" + PACK_ADJECTIVES +
-    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b")
+    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b|\btwo legends\b")
 
 
 def quantity_text(title: str) -> str:

@@ -430,3 +430,52 @@ def test_pedida_orfa_so_para_anuncio(tmp_path, cor, refs, orfa):
     row, antes = _todas_as_guardas(tmp_path, title=titulo, tcg=70.0, **refs)
     assert antes == cor and "não atinge o mínimo" in row.main_risk
     assert ("pedida órfã" in row.main_risk) == orfa
+
+
+# ── 9. Regressões da 3ª revisão (2026-12-24) ─────────────────────────────────────────
+@pytest.mark.parametrize("title", [
+    "Journey Together,24 Sleeved Booster Packs",
+    "Journey Together.24 Sleeved Booster Packs",
+])
+def test_virgula_antes_da_quantidade_nao_esconde_o_lote(title):
+    assert SI.detect_lot(title) == (True, None)
+    row = _classifica(title, 20.0, {"jtg-blister-1pack": 8.0})
+    assert (row.deal_confidence, row.us_price_usd) == ("YELLOW", None)
+
+
+def test_casa_decimal_continua_fora_da_contagem():
+    assert SI.detect_lot("Journey Together Sleeved Booster Pack 4,24 pack") == (False, None)
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box Jumbo Card **ONLY**",
+    "Mega Latias ex Box **ONLY** Jumbo Card",
+    "Mega Latias ex Box (Jumbo Card) -- ONLY!!",
+    "Mega Latias ex Box Jumbo Card Only English NM",
+    "Mega Latias ex Box Jumbo Card **ONLY** English",
+    "Mega Latias ex Box Jumbo Card Only at Target",
+])
+def test_so_a_carta_com_destaque_ou_idioma_barra_nos_tres(title):
+    test_so_a_carta_barra_na_compra_na_venda_e_no_anuncio(title)
+
+
+@pytest.mark.parametrize("title", [
+    "Mega Latias ex Box Factory Sealed with Jumbo Card - Only at Target",
+    "Mega Latias ex Box with Jumbo Card Only available at Target",
+    "Mega Latias ex Box with Jumbo Card Only English",
+    "Mega Latias ex Box Jumbo Card (English Only)",
+    "Mega Latias ex Box with Jumbo Card - Only in English",
+])
+def test_exclusividade_de_loja_e_idioma_continuam_sendo_a_caixa(title):
+    test_caixa_com_estoque_ou_idioma_passa_nos_tres(title)
+
+
+OP = yaml.safe_load((ROOT / "sku_registry_onepiece.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("nome", ["Two Legends - Booster Pack", "Two Legends - Sleeved Booster Pack"])
+def test_two_legends_e_nome_de_colecao(nome):
+    sku = next(s for s in S.build_registry(OP) if s.name.startswith(nome))
+    assert SI.detect_lot(nome) == (False, None) and not S.several_packs_for_one(nome, sku)
+    assert SI.detect_lot(f"2x {nome}") == (True, 2)
+    assert SI.detect_lot(f"{nome} 24ct") == (True, None)
