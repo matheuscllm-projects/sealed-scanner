@@ -106,11 +106,12 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
     """Escreve unified_deals.csv + .xlsx com todas as fontes numa tabela só."""
     # Ordena: bucket (GREEN→YELLOW→RED), depois margem total desc.
     def sort_key(r):
-        b = BUCKET_ORDER.get(r.bucket, 3)
+        b = BUCKET_ORDER.get(s.output_bucket(r), 3)   # em dúvida (sem margem): ordem da coleta
         m = r.total_margin_pct if r.total_margin_pct is not None else -999
         return (b, -m)
 
     all_rows = sorted(all_rows, key=sort_key)
+    conferir = [r for r in all_rows if r.doubt_kind]   # na ordem da coleta (sem margem)
 
     csv_path = out_dir / "unified_deals.csv"
     columns = columns or s.CSV_COLUMNS
@@ -132,6 +133,8 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
             "rejected": PatternFill("solid", fgColor="F2F2F2"),
         }
         for row in all_rows:
+            if row.doubt_kind:
+                continue
             ws.append([s.cell_value(row, key) for key, _ in columns])
             fill = fills.get(row.bucket)
             if fill:
@@ -142,6 +145,13 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
             from openpyxl.utils import get_column_letter
             ws.column_dimensions[get_column_letter(idx)].width = max(12, min(46, len(label) + 4))
         ws.freeze_panes = "A2"
+
+        wsc = wb.create_sheet("A conferir")
+        wsc.append([label for _, label in columns])
+        for c in wsc[1]:
+            c.font = Font(bold=True)
+        for row in conferir:
+            wsc.append([s.cell_value(row, key) for key, _ in columns])
 
         # aba Resumo por fonte
         ws2 = wb.create_sheet("Resumo")
@@ -154,6 +164,8 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
                 info["green"], info["yellow"], info["red"],
                 info["elapsed_s"], (info["desc"] or info["error"])[:80],
             ])
+        for kind, n in s.count_doubts(conferir):
+            ws2.append([f"A conferir: {kind}", n])
         s.no_formulas(wb)
         wb.save(xlsx_path)
         return xlsx_path
@@ -226,6 +238,7 @@ def run(args: argparse.Namespace) -> int:
     # Lado de VENDA (eBay US via Probstein) — enriquecimento INFORMATIVO, mesmo
     # caminho único do single-source: preenche colunas ebay_* sem reclassificar.
     ebay_data, ebay_stats = s.load_and_apply_ebay(all_rows, config, SCRIPT_DIR)
+    s.blank_doubts(all_rows)
 
     # Conta buckets DEPOIS do rebaixamento (reflete o downgrade no banner/summary).
     summaries: list[dict] = []

@@ -46,6 +46,7 @@ import json
 import re
 import sys
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -637,6 +638,34 @@ class ScanRow:
     tcg_ref_usd: float | None = None
     tcg_ref_brl: float | None = None
     tcg_margin_pct: float | None = None
+    doubt_kind: str = ""              # motivo contado na lista "A conferir"; vazio = linha certa
+
+
+# Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026). O status é decidido aqui; as saídas leem.
+def _para_conferir(row: "ScanRow", kind: str) -> None:
+    row.deal_confidence, row.bucket, row.doubt_kind = "YELLOW", "review_required", kind
+
+
+def output_bucket(row: "ScanRow") -> str:
+    """Balde de saída: linha em dúvida vai para "A conferir" seja qual for a cor dela."""
+    return "review_required" if row.doubt_kind else row.bucket
+
+
+def _is_regua(row: "ScanRow") -> bool:
+    """Linha certa que só não alcançou o corte: régua não é dúvida, mas régua e dúvida é dúvida."""
+    return row.bucket == "rejected" and row.reject_reason == "margem_total_abaixo_do_minimo" and not row.doubt_kind
+
+
+def blank_doubts(rows: list) -> None:
+    """Último passo do pipeline: linha a conferir fica com os dois preços, sem margem, ROI nem lucro."""
+    for row in rows:
+        if row.doubt_kind:
+            row.total_margin_pct = row.roi_pct = row.gross_profit_brl = None
+            row.ebay_margin_pct = row.tcg_margin_pct = None
+
+
+def count_doubts(rows: list) -> list[tuple[str, int]]:
+    return Counter(r.doubt_kind for r in rows if r.doubt_kind).most_common()
 
 
 # --------------------------------------------------------------------------
@@ -885,8 +914,7 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.sku_name = " | ".join(c.name for c in candidates)
         row.product_type = candidates[0].product_type
         row.set_name = candidates[0].set_name
-        row.deal_confidence = "YELLOW"
-        row.bucket = "review_required"
+        _para_conferir(row, "mais de um produto possível")
         row.reject_reason = ""
         row.main_risk = (
             f"Anúncio casa com {len(candidates)} SKUs: {', '.join(row.match_candidates)}. "
@@ -939,8 +967,7 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
     if several_packs_for_one(row.title_br, sku):
         row.sku_id = ""
         row.match_confidence = "REVIEW"
-        row.deal_confidence = "YELLOW"
-        row.bucket = "review_required"
+        _para_conferir(row, "quantidade em lote")
         row.main_risk = ("Título fala em lote (vários pacotes) e a referência é de 1 pacote: "
                          "preço por unidade e margem não calculados")
         row.recommended_action = "Abrir o anúncio, conferir quantos pacotes vêm e calcular o preço por pacote"
@@ -988,15 +1015,15 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         # com motivo auditável, p/ o operador abrir e conferir o anúncio.
         row.deal_confidence = "RED"
         row.bucket = "rejected"
+        row.doubt_kind = "margem anômala"
         row.reject_reason = "margem_anomala"
         row.main_risk = (
-            f"Margem venda {total_m:.0%} (ROI {row.roi_pct:.0%}) alta demais p/ selado — provável produto/variante "
+            "Margem alta demais p/ selado — provável produto/variante "
             "trocada (ex.: acessório/fichário avulso casando SKU caro). Verifique antes de comprar."
         )
         row.recommended_action = "Abrir o anúncio e confirmar que é o produto selado correto"
     elif total_m >= min_total and (doubts := _review_doubts(row, sku, config)):
-        row.deal_confidence = "YELLOW"
-        row.bucket = "review_required"
+        _para_conferir(row, "título em dúvida" if title_doubt(row.title_br, sku) else "idioma não comprovado")
         row.main_risk = ". ".join(risk for risk, _ in doubts)
         row.recommended_action = " e ".join(action for _, action in doubts).capitalize()
     elif total_m >= min_total:
@@ -1011,6 +1038,12 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         casas = 1 if round(total_m, 3) < min_total else 3   # 29,995% não aparece como "30,0%"
         row.main_risk = f"Margem venda {total_m:.{casas}%} abaixo do mínimo de {min_total:.0%}"
         row.recommended_action = "Ignorar"
+        # régua e dúvida é dúvida; e sem o preço do anúncio não há margem (nunca sai como zero)
+        if row.price_brl <= 0:
+            row.doubt_kind, row.main_risk = "preço do anúncio ilegível", "Preço do anúncio ilegível ou zerado"
+        elif doubts := _review_doubts(row, sku, config):
+            row.doubt_kind = "título em dúvida" if title_doubt(row.title_br, sku) else "idioma não comprovado"
+            row.main_risk = ". ".join(risk for risk, _ in doubts) + ". Abaixo do corte"
     return row
 
 
@@ -1047,6 +1080,7 @@ CSV_COLUMNS = [
     ("main_risk", "Risco principal"),
     ("recommended_action", "Ação recomendada"),
     ("reject_reason", "Motivo de rejeição"),
+    ("doubt_kind", "Motivo da conferência"),
 ]
 
 
@@ -1145,7 +1179,7 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         ws.freeze_panes = "A2"
 
     add_sheet("Real Opportunities", buckets["real_opportunities"])
-    add_sheet("Review Required", buckets["review_required"])
+    add_sheet("A conferir", buckets["review_required"])
     add_sheet("Rejected", buckets["rejected"])
 
     # Premissas — nunca esconder.
@@ -1184,11 +1218,13 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         cell.fill = header_fill
     for label, key in (
         ("Real Opportunities", "real_opportunities"),
-        ("Review Required", "review_required"),
+        ("A conferir (fora do cálculo)", "review_required"),
         ("Rejected", "rejected"),
     ):
         ws.append([label, len(buckets[key])])
     ws.append(["TOTAL", sum(len(v) for v in buckets.values())])
+    for kind, n in count_doubts(buckets["review_required"]):
+        ws.append([f"A conferir: {kind}", n])
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 14
 
@@ -1327,12 +1363,14 @@ def reference_age_days(captured_at: str | None) -> int | None:
     return (datetime.now(timezone.utc) - dt).days
 
 
-def _downgrade_to_review(row: ScanRow, risk: str, action: str) -> None:
+def _downgrade_to_review(row: ScanRow, risk: str, action: str, kind: str) -> None:
     """GREEN -> YELLOW com o motivo novo, sem apagar o aviso que uma guarda anterior anexou
     depois de " | " (ex.: referência descolada do TCGplayer)."""
     notes = row.main_risk.split(" | ")[1:]
-    row.deal_confidence = "YELLOW"
-    row.bucket = "review_required"
+    if _is_regua(row):   # segue RED, mas a dúvida tira a margem
+        row.doubt_kind, row.main_risk, row.recommended_action = kind, risk, action
+        return
+    _para_conferir(row, kind)
     row.main_risk = " | ".join([risk, *notes])
     row.recommended_action = action
 
@@ -1356,7 +1394,7 @@ def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int |
     ref_label = classification_reference_label(config)
     rebuild = reference_rebuild_hint(config)
     for row in rows:
-        if row.deal_confidence == "GREEN":
+        if row.deal_confidence == "GREEN" or _is_regua(row):
             # Rebaixa GREEN -> YELLOW (revisão) quando a referência está velha:
             # o sinal de margem pode estar desatualizado. Move p/ o bucket de
             # revisão (review_required) p/ o operador conferir o preço atual.
@@ -1365,6 +1403,7 @@ def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int |
                 f"Referência US defasada ({ref_age}d) — margem pode estar desatualizada; "
                 f"confira o preço atual ({ref_label}) antes de comprar.",
                 f"Refrescar referência ({rebuild}) e reconferir",
+                "referência velha",
             )
     return ref_age
 
@@ -1408,7 +1447,7 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
     min_total = config["deal_criteria"]["min_total_margin_pct"]
     stats = {"checked": 0, "downgraded": 0, "kept_with_note": 0, "yellow_avisados": 0, "sem_tcg": 0}
     for row in rows:
-        if (row.deal_confidence not in ("GREEN", "YELLOW") or row.match_confidence != "HIGH"
+        if ((row.deal_confidence not in ("GREEN", "YELLOW") and not _is_regua(row)) or row.match_confidence != "HIGH"
                 or not row.sku_id or not row.us_price_usd):
             continue
         tcg_usd = tcg_prices.get(row.sku_id)
@@ -1428,13 +1467,14 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
             row.main_risk = (
                 f"{row.main_risk} | {kind} US$ {row.us_price_usd:.2f} descolada da "
                 f"ref TCG US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x), mas a margem vs "
-                f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo."
+                + (f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo." if row.deal_confidence == "GREEN"
+                   else "TCG ainda passa o mínimo.")
             )
         else:
             orphan = "" if kind == "Venda realizada" else " — pedida órfã que não acompanhou queda de preço?"
             risk = (
                 f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG "
-                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x{orphan}) e a margem vs TCG ({margin_vs_tcg:.1%}) "
+                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x{orphan}) e a margem vs TCG "
                 f"não atinge o mínimo de {min_total:.0%}. Margem oficial provável miragem."
             )
             action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
@@ -1443,9 +1483,13 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
                 row.main_risk = f"{row.main_risk} | {risk}"
                 row.recommended_action = f"{row.recommended_action} | {action}"
                 continue
+            if _is_regua(row):   # o motivo de rejeição continua o corte; a dúvida tira a margem
+                row.doubt_kind, row.main_risk, row.recommended_action = "referência divergente do TCGplayer", risk, action
+                continue
             stats["downgraded"] += 1
             row.deal_confidence = "RED"
             row.bucket = "rejected"
+            row.doubt_kind = "referência divergente do TCGplayer"
             row.reject_reason = "ref_venda_descolada_tcg"
             row.main_risk = risk
             row.recommended_action = action
@@ -1591,7 +1635,7 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
     min_n = int((ref_data or {}).get("min_sales_for_green")
                 or sold_ref_cfg(config)["min_sales_for_green"])
     for row in rows:
-        if not row.sku_id or row.deal_confidence != "GREEN":
+        if not row.sku_id or (row.deal_confidence != "GREEN" and not _is_regua(row)):
             continue
         e = entries.get(row.sku_id)
         if not e or e.get("status") != "ok":
@@ -1600,11 +1644,11 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
         n_unit = int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0)
         if kind == REF_KIND_BIN_FALLBACK:
             _downgrade_to_review(row, RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0)),
-                                 ACTION_REF_PEDIDA)
+                                 ACTION_REF_PEDIDA, "sem venda: referência é anúncio ativo")
             stats["bin_fallback"] += 1
         elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
             _downgrade_to_review(row, RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n),
-                                 ACTION_AMOSTRA_FINA)
+                                 ACTION_AMOSTRA_FINA, "amostra fina de vendas")
             stats["amostra_fina"] += 1
     return stats
 
@@ -1735,10 +1779,11 @@ def run(args: argparse.Namespace) -> int:
     # Lado de VENDA (eBay US via Probstein) — enriquecimento INFORMATIVO:
     # preenche as colunas ebay_* sem tocar em classificação/margem oficial.
     load_and_apply_ebay(rows, config, SCRIPT_DIR)
+    blank_doubts(rows)
 
     buckets = {"real_opportunities": [], "review_required": [], "rejected": []}
     for row in rows:
-        buckets[row.bucket].append(row)
+        buckets[output_bucket(row)].append(row)
     # Ordena cada balde por margem total desc — os maiores deltas saltam primeiro.
     for key in buckets:
         buckets[key].sort(
@@ -1772,7 +1817,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"  SKUs no registry  : {len(registry)}")
     print("-" * 64)
     print(f"  Oportunidades reais (GREEN) : {len(buckets['real_opportunities'])}")
-    print(f"  Revisar manualmente         : {len(buckets['review_required'])}")
+    print(f"  A conferir (fora do cálculo): {len(buckets['review_required'])}")
     print(f"  Rejeitados                  : {len(buckets['rejected'])}")
     print("-" * 64)
     for row in buckets["real_opportunities"]:
@@ -1781,17 +1826,6 @@ def run(args: argparse.Namespace) -> int:
               f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     for row in buckets["review_required"]:
         print(f"  YELLOW {row.listing_id}  {row.title_br}  [{row.match_confidence}]")
-    # Near-misses: HIGH-match rejected, sorted by margin desc. Mostra sempre
-    # que GREEN ficar abaixo de 3 — ajuda a ver o que está perto do alvo.
-    if len(buckets["real_opportunities"]) < 3:
-        with_margin = [r for r in buckets["rejected"] if r.total_margin_pct is not None]
-        if with_margin:
-            print(f"  Top {min(5, len(with_margin))} matches HIGH rejeitados (near-misses, margem desc):")
-            for row in with_margin[:5]:
-                tag = "RED " if row.total_margin_pct < 0 else "RED+"
-                print(f"  {tag}  {row.listing_id}  {row.sku_name}")
-                print(f"         compra R$ {row.price_brl:.2f} | margem venda "
-                      f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     print("-" * 64)
     print(f"  Resultados em: {out_dir}")
     if xlsx_ok:

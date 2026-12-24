@@ -539,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     if not rows:
         print(f"  [analysis] {scan_dir}/unified_deals.csv sem linhas válidas — nada a analisar.")
         return 0
-    groups = snap.group_products(rows)
+    # só o que passou no corte é analisado e recebe rótulo: a conferir e régua ficam fora
+    groups = snap.group_products([r for r in rows if r["_bucket"] == "real_opportunities"])
     meta = snap.load_run_meta(scan_dir)
 
     registry_meta = _load_registry_meta(registry_path)

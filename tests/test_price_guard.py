@@ -96,8 +96,8 @@ def test_run_malformed_price_is_red_never_green(tmp_path, monkeypatch):
 
     out_dir = sorted((tmp_path / "results").glob("*/"))[-1]
     green = {r["ID Anúncio"] for r in _read_bucket(out_dir, "real_opportunities")}
-    red = {r["ID Anúncio"] for r in _read_bucket(out_dir, "rejected")}
+    conferir = {r["ID Anúncio"] for r in _read_bucket(out_dir, "review_required")}
 
     assert "GOOD" in green          # controle: preço válido -> GREEN (teste não-vazio)
     assert "BAD" not in green       # preço malformado NUNCA é GREEN
-    assert "BAD" in red             # preço malformado -> RED
+    assert "BAD" in conferir        # preço malformado: não há margem, vai a conferir

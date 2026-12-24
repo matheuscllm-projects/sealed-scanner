@@ -216,8 +216,10 @@ def _oferta(preco, bucket, risco, **kw):
 
 
 def _risco(*ofertas):
-    grupo, = snapshot.group_products(list(ofertas))
-    return snapshot.group_risco(grupo)
+    # o grupo é montado aqui: oferta a conferir não entra mais em `group_products` (24/12)
+    ladder = sorted(ofertas, key=lambda x: float(x["Preço BR (R$)"]))
+    ref = min(ladder, key=lambda x: snapshot._BUCKET_RANK[x["_bucket"]])
+    return snapshot.group_risco({"ref": ref, "ladder": ladder})
 
 
 def test_risco_do_grupo_mostra_a_oferta_de_referencia_primeiro():
@@ -405,7 +407,7 @@ def test_modo_antigo_mantem_o_item_sem_preco(tmp_path):
     _csv(tmp_path / "s1" / "review_required.csv", [sem, com])
     _csv(tmp_path / "s1" / "rejected.csv", [dict(sem, **{"ID Anúncio": "C", "Motivo de rejeição": "nao_e_selado"})])
     rows = snapshot.collect_rows_legacy(results_root=tmp_path)
-    assert [(r["ID Anúncio"], r["_total"]) for r in rows] == [("A", 62.5), ("B", None)]
+    assert [(r["ID Anúncio"], r["_total"]) for r in rows] == [("B", None), ("A", None)]   # a conferir: sem margem
 
 
 def test_planilha_de_entrega_mostra_o_risco(tmp_path, monkeypatch):
@@ -415,7 +417,7 @@ def test_planilha_de_entrega_mostra_o_risco(tmp_path, monkeypatch):
     out = tmp_path / "out.xlsx"
     monkeypatch.setattr(sys, "argv", ["x", str(tmp_path), str(out)])
     build_delivery_xlsx.main()
-    cab, linha = openpyxl.load_workbook(out)["Deals (GREEN+YELLOW)"].iter_rows(values_only=True)
+    cab, linha = openpyxl.load_workbook(out)["A conferir"].iter_rows(values_only=True)
     assert dict(zip(cab, linha))["Risco"] == "Título fala em vários pacotes"
     assert dict(zip(cab, linha))["URL"] == "https://liga/x"
 

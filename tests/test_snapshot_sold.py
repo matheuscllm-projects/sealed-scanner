@@ -132,7 +132,7 @@ def test_entrega_sold_colunas_e_dois_links_em_toda_linha(tmp_path, monkeypatch):
     assert "Venda realizada" in text or "venda realizada" in text
     # toda linha de tabela com anúncio (acionável + ranking + escada) tem [oferta] E link de referência
     table_rows = [ln for ln in text.splitlines() if ln.startswith("| ") and "[oferta]" in ln]
-    assert len(table_rows) >= 6
+    assert len(table_rows) >= 5   # a oferta a conferir sai do ranking e da escada
     for ln in table_rows:
         assert "[oferta](" in ln
         assert "[TCG](" in ln or "tcgplayer.com" in ln, ln

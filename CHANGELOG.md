@@ -3,6 +3,16 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-24 — na dúvida, a oferta sai do cálculo de arbitragem
+
+- Linha em dúvida fica sem margem, ROI e lucro e sai de aprovados, posições, totais, painel e análise. Vai para a
+  lista "A conferir" (seção no markdown, aba própria nas planilhas), com contagem por motivo. O CSV traz a linha com o
+  status, sem margem, e a coluna nova `Motivo da conferência`.
+- A primeira tabela passa a ser só GREEN. A aba `Review Required` vira `A conferir`.
+- Régua não é dúvida: abaixo do corte continua RED, com margem, sem posição no ranking. Ofertas, unidades e mediana de
+  um produto contam só as ofertas do mesmo status.
+- A análise (`analyze_sealed.py`) só rotula produto que passou no corte. O console não lista mais os "quase".
+
 ## 2026-12-24 — regressões da correção de preço e texto do vendedor
 
 - **Quantidade no título: só uma forma de lote divide o preço.** Formas aceitas: número no começo do título junto do

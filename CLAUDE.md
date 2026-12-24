@@ -158,12 +158,22 @@ Erros recorrentes (3 famílias — detalhe no manual):
   (skills de execução autônoma/metas) e `.claude/agents/sealed-reviewer.md`
   (agente revisor). Sondas manuais: `probe_liga_sealed.py`, `probe_olx_local.py`.
 
+6. **Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026).** Match
+   ambíguo, título ou idioma duvidoso, quantidade, amostra fina, referência velha,
+   de anúncio ativo ou divergente, margem anômala e preço ilegível: a linha fica
+   sem margem, ROI e lucro, fora de aprovados, posições, totais e da análise, e só
+   aparece em "A conferir" (motivo na coluna `Motivo da conferência`, que o
+   scanner grava; as saídas leem). **Régua não é dúvida:** abaixo de 30% sai RED,
+   com a margem, sem posição. Régua com dúvida é dúvida (RED sem margem, em "A
+   conferir"). Venda descolada do TCGplayer cuja margem vs TCG ainda passa segue
+   GREEN com a nota (regra anterior, mantida).
+
 ## 📤 Entrega de resultados (MANDATÓRIO)
 
 - **Entrega = colar VERBATIM o markdown do `scripts/snapshot.py` no chat.**
   NUNCA montar tabela à mão, nunca XLSX/CSV por padrão (arquivo só se o operador
   pedir explicitamente). **No chat vai só o cabeçalho + a tabela "Produtos
-  acionáveis (GREEN+YELLOW)" completa** (operador, 2026-09-02); escada por
+  acionáveis (GREEN)" completa e a lista "A conferir"** (operador, 2026-09-02); escada por
   unidade, ranking com os RED e "Decisão de venda" ficam no `.md` e só entram
   no chat quando o operador pedir análise de um produto específico.
 - Formato = modelo MYP cross-scanner (padrão do operador, 2026-06-20) **adaptado

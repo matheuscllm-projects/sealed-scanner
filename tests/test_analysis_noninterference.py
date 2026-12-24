@@ -91,7 +91,7 @@ def test_snapshot_com_artefato_ganha_3a_tabela(tmp_path, monkeypatch):
     assert "## 📊 Decisão de venda por produto" in text
     assert "MANTER_90D" in text and "DADOS SIMULADOS" in text
     # seções originais intactas
-    assert "## 🟢🟡 Produtos acionáveis (GREEN + YELLOW)" in text
+    assert "## 🟢 Produtos acionáveis (GREEN)" in text
     assert "## Ranking completo por produto" in text and "## Notas" in text
 
 
