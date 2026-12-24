@@ -1,6 +1,5 @@
 """Quantidade no título (24/12/2026): só uma forma de lote divide o preço. Títulos dos dois pareceres do ptbr
 (pergunta 5 e os que davam errado aqui), nos três caminhos: anúncio ativo, venda nova e venda já guardada."""
-import re
 import sys
 from pathlib import Path
 
@@ -178,9 +177,6 @@ def test_oferta_ativa_recusada_por_quantidade_aparece_no_log(capsys):
 def test_quantidade_que_sobra_vale_para_todo_set(set_name):
     for title in SOBRA:
         real = title.replace("{S}", set_name)
-        # "<série> 2 Booster Bundle" no singular é o número da coleção; no plural continua lote.
-        if re.search(r"(?:Evolution|Violet(?: 151)?) 2 Booster (?:Box|Bundle)$", real):
-            continue
         lido = SI.detect_lot(real)
         assert lido[0] and lido[1] != 1, real
 
@@ -200,6 +196,7 @@ ISENTO = [
     "{S} Booster Box 24 Hour Dispatch", "{S} Booster Box Released March 28", "{S} Booster Box Over 500 sold",
     "{S} Booster Box 100% Authentic", "{S} Booster Box 100% Original", "{S} Booster Box 100% positive",
     "{S} Booster Box 079 Promo",
+    "Scarlet & Violet 9 Journey Together Booster Box", "{S} Booster Box Mar 28 Release", "{S} Booster Box Release 3/28",
     "{S} Blister Duplo", "Duplo Blister {S}",
 ]
 LOTE_PARECIDO = [
@@ -207,7 +204,9 @@ LOTE_PARECIDO = [
     "{S} 2 Day Shipping - 3 Booster Boxes", "{S} Booster Box x3 ships within 24 hours", "{S} Booster Box Released March 28 qty 2",
     "{S} Booster Box 500 sold 2 Booster Box", "{S} 100% Authentic 2 Booster Box", "{S} 50% Booster Box", "{S} Booster Box 100%",
     "{S} Booster Box 02 unidades", "{S} 02 caixas Booster Box", "{S} 02 Booster Box", "{S} Booster Box Kit 02",
-    "{S} Booster Box dupla", "{S} Booster Box trio", "{S} par de Booster Box", "{S} 2 Blister Duplo",
+    "{S} Booster Box dupla", "{S} Booster Box trio", "{S} par de Booster Box",
+    "Mega Evolution 2 Booster Box", "Violet 2 Elite Trainer Box {S}", "Shield 3 Booster Box {S}", "{S} Booster Box 2x36 packs",
+    "{S} Booster Box 12ct", "{S} Booster Box 2 sold per listing", "{S} 2 Blister Duplo",
     "{S} Booster Box 2 - 3 Day Shipping", "{S} Booster Box 2 sold together", "{S} Booster Box releases May 2 Booster Boxes",
 ]
 
