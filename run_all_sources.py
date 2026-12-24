@@ -62,6 +62,7 @@ def _build_rows(listings: list[dict], source: str, registry, us_reference, confi
             url=item.get("url", ""),
             price_brl=s._parse_price(item.get("price_brl", 0.0)),
             qty_avail=qty_avail,
+            readings_differ=bool(item.get("readings_differ")),
         )
         rows.append(s.classify(row, registry, us_reference, config))
     return rows

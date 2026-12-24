@@ -60,6 +60,7 @@ import urllib.request
 
 from lib.env import load_dotenv_if_present
 from lib.errors import SourceBlockedError, coverage_gaps
+from lib.readings import note_duplicate
 from lib.firecrawl import FirecrawlFetcher  # transporte /scrape compartilhado (Issue #13)
 
 BASE = "https://www.olx.com.br/brasil?q="
@@ -316,7 +317,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
 
     fetcher = _make_fetcher(olx_cfg)
     all_listings: list[dict] = []
-    seen_ids: set[str] = set()
+    seen_ids: dict[str, dict] = {}
     empty = 0
     failed = 0  # queries que não entregaram HTML após retry (block ou transitório)
     try:
@@ -344,10 +345,11 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
             for r in results[:limit_per_query]:
                 lid = str(r.get("list_id", ""))
                 if lid and lid in seen_ids:
+                    note_duplicate(seen_ids[lid], r)
                     continue
-                if lid:
-                    seen_ids.add(lid)
                 entry = dict(r)
+                if lid:
+                    seen_ids[lid] = entry
                 entry["id"] = f"OLX-{slug}-{kept + 1}"
                 entry["source"] = "olx"
                 entry["query"] = query

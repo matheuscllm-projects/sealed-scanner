@@ -12,6 +12,9 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
 - Régua não é dúvida: abaixo do corte continua RED, com margem, sem posição no ranking. Ofertas, unidades e mediana de
   um produto contam só as ofertas do mesmo status.
 - A análise (`analyze_sealed.py`) só rotula produto que passou no corte. O console não lista mais os "quase".
+- Palavra sozinha que muda o que se vende (kit, combo, par, avulso, display fora de caixa de boosters, reserva,
+  edição, Pokemon Center, Costco etc.) vai para "A conferir". "promo" e "troca" não.
+- O mesmo anúncio com título ou preço diferente em duas buscas vai para "A conferir".
 
 ## 2026-12-24 — regressões da correção de preço e texto do vendedor
 

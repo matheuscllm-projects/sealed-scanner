@@ -401,6 +401,24 @@ def fake_or_partial(title: str) -> tuple[str, str] | None:
     return None
 
 
+# Palavra sozinha que muda o que se vende (quantidade, condição, idioma, edição ou disponibilidade) sem as
+# travas de cima saberem como (24/12/2026). Cede quando faz parte do próprio produto.
+_LONE_TERM_RE = re.compile(
+    r"\b(?:em pt|deutsch|seminovo|custom|personalizad[oa]|encomenda|reserva|kit|combo|par|meio|fracao|sem pacotes|"
+    r"1 pacote|avulso|avulsa|mini|display|sorteio|rifa|aluguel|1a edicao|1st edition|shadowless|pokemon center|"
+    r"costco|sam ?s club|sams club|exclusiv[oa])\b")
+
+
+def lone_term(norm: str, sku) -> str | None:
+    own = normalize(" ".join(map(str, [sku.name, sku.product_type, *sku.set_terms, *sku.type_terms,
+                                       *sku.requires_terms])))
+    if "booster box" in (sku.product_type or "").lower():
+        own += " display"                                   # caixa de boosters = "display"
+    if "build battle" in normalize(sku.product_type or ""):
+        own += " kit"                                       # "Kit Pré-Lançamento" é o nome na Liga
+    return next((t for t in _LONE_TERM_RE.findall(norm) if not contains_term(own, t)), None)
+
+
 def title_doubt(title: str, sku) -> str | None:
     """Motivo para conferir o anúncio à mão antes de virar GREEN; None = título limpo.
 
@@ -429,6 +447,8 @@ def title_doubt(title: str, sku) -> str | None:
         count = _BOOSTER_COUNT_RE.search(norm)
         if count and int(count.group(1)) < _MIN_PACKS_IN_BOX:
             return f"Título fala em {count.group(1)} pacotes, menos que uma caixa inteira"
+    if term := lone_term(norm, sku):
+        return f"Título diz \"{term}\": pode não ser o mesmo produto, quantidade ou condição da referência"
     return None
 
 
@@ -638,6 +658,7 @@ class ScanRow:
     tcg_ref_usd: float | None = None
     tcg_ref_brl: float | None = None
     tcg_margin_pct: float | None = None
+    readings_differ: bool = False     # o mesmo anúncio veio diferente em duas buscas
     doubt_kind: str = ""              # motivo contado na lista "A conferir"; vazio = linha certa
 
 
@@ -659,6 +680,9 @@ def _is_regua(row: "ScanRow") -> bool:
 def blank_doubts(rows: list) -> None:
     """Último passo do pipeline: linha a conferir fica com os dois preços, sem margem, ROI nem lucro."""
     for row in rows:
+        if row.readings_differ and not row.doubt_kind and (row.bucket != "rejected" or _is_regua(row)):
+            _para_conferir(row, "leituras diferentes do mesmo anúncio")
+            row.main_risk = "O mesmo anúncio veio com título ou preço diferente em duas buscas"
         if row.doubt_kind:
             row.total_margin_pct = row.roi_pct = row.gross_profit_brl = None
             row.ebay_margin_pct = row.tcg_margin_pct = None
@@ -1752,6 +1776,7 @@ def run(args: argparse.Namespace) -> int:
             url=item.get("url", ""),
             price_brl=_parse_price(item.get("price_brl", 0.0)),
             qty_avail=qty_avail,
+            readings_differ=bool(item.get("readings_differ")),
         )
         classify(row, registry, us_reference, config)
         rows.append(row)
