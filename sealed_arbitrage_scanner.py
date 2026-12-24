@@ -1066,12 +1066,25 @@ def write_csv(rows: list[ScanRow], path: Path, columns: list | None = None) -> N
         writer = csv.writer(fh)
         writer.writerow([label for _, label in columns])
         for row in rows:
-            writer.writerow([cell_value(row, key) for key, _ in columns])
+            writer.writerow([_csv_text(cell_value(row, key)) if key in ("title_br", "seller")
+                             else cell_value(row, key) for key, _ in columns])
+
+
+def _csv_text(value):
+    """Texto do vendedor que começa como fórmula ganha apóstrofo: o Excel o lê como texto."""
+    return "'" + value if str(value).startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
 # --------------------------------------------------------------------------
 # Saída — XLSX
 # --------------------------------------------------------------------------
+def no_formulas(wb) -> None:
+    """Título de anúncio que começa com "=" fica texto. O scanner não escreve fórmula nenhuma."""
+    for cell in (c for ws in wb for row in ws.iter_rows() for c in row):
+        if cell.data_type == "f":
+            cell.data_type = "s"
+
+
 def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> bool:
     try:
         from openpyxl import Workbook
@@ -1159,6 +1172,7 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 14
 
+    no_formulas(wb)
     wb.save(path)
     return True
 

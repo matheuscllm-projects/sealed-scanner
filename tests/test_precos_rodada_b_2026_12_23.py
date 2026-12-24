@@ -479,3 +479,34 @@ def test_two_legends_e_nome_de_colecao(nome):
     assert SI.detect_lot(nome) == (False, None) and not S.several_packs_for_one(nome, sku)
     assert SI.detect_lot(f"2x {nome}") == (True, 2)
     assert SI.detect_lot(f"{nome} 24ct") == (True, None)
+
+
+# ── Texto do vendedor nunca vira fórmula na planilha (Segurança, 2026-12-24) ─────────
+def test_titulo_e_vendedor_que_comecam_com_igual_ficam_texto(tmp_path):
+    import csv
+    import openpyxl
+    import run_all_sources as R
+    titulo = '=HYPERLINK("http://falso.invalid","Booster Box")'
+    row = S.ScanRow(listing_id="L1", title_br=titulo, source="liga", seller="+loja", url="https://liga/x", price_brl=10.0)
+    row.bucket, row.deal_confidence = "rejected", "RED"
+    normal = S.ScanRow(listing_id="L2", title_br="Booster Box", source="liga", seller="loja", url="https://liga/y", price_brl=10.0)
+    normal.bucket, normal.deal_confidence = "rejected", "RED"
+    unico = R._write_unified([row, normal], [], tmp_path, "t")
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    cfg["currency"]["usd_brl"] = 5.0
+    buckets = {"real_opportunities": [], "review_required": [], "rejected": [row, normal]}
+    assert S.write_xlsx(buckets, cfg, "teste", tmp_path / "por_balde.xlsx")
+    for arq, aba in ((unico, "Todos os Deals"), (tmp_path / "por_balde.xlsx", "Rejected")):
+        ws = openpyxl.load_workbook(arq)[aba]
+        col = [c.value for c in ws[1]].index("Título (BR)")
+        celula = next(r[col] for r in ws.iter_rows(min_row=2) if str(r[col].value).startswith("="))
+        assert (celula.value, celula.data_type) == (titulo, "s")
+    linhas = {r["ID Anúncio"]: r for r in csv.DictReader((tmp_path / "unified_deals.csv").open(encoding="utf-8"))}
+    assert (linhas["L1"]["Título (BR)"], linhas["L1"]["Vendedor"]) == ("'" + titulo, "'+loja")
+    assert (linhas["L2"]["Título (BR)"], linhas["L2"]["Vendedor"]) == ("Booster Box", "loja")
+
+
+@pytest.mark.parametrize("texto", ["=1+1", "+1", "-1", "@A1", "\t=1", "\r=1"])
+def test_todo_comeco_de_formula_ganha_apostrofo_no_csv(texto):
+    from sealed_arbitrage_scanner import _csv_text
+    assert _csv_text(texto) == "'" + texto and _csv_text("Booster Box") == "Booster Box"

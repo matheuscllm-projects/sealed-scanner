@@ -154,6 +154,7 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
                 info["green"], info["yellow"], info["red"],
                 info["elapsed_s"], (info["desc"] or info["error"])[:80],
             ])
+        s.no_formulas(wb)
         wb.save(xlsx_path)
         return xlsx_path
     except Exception as exc:

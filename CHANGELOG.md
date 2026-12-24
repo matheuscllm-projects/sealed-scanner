@@ -9,6 +9,8 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
 - **Só a carta.** "Jumbo Card \*\*ONLY\*\*" e "Jumbo Card Only English" saem da caixa lacrada na compra, na
   venda e no anúncio ativo. "with Jumbo Card - Only at Target" continua sendo a caixa.
 - **Two Legends.** O nome da coleção de One Piece não é mais lido como quantidade dois.
+- **Planilha.** Título ou vendedor que começa com "=" é gravado como texto, nunca como fórmula. No CSV,
+  texto que começa com "=", "+", "-" ou "@" ganha um apóstrofo na frente.
 
 ## 2026-12-23 — quatro erros de preço
 
