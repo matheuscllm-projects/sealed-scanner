@@ -29,24 +29,24 @@ def _cor(tmp_path, sold):
     return row
 
 
-@pytest.mark.parametrize("n,cor", [(2, "YELLOW"), (4, "YELLOW"), (5, "GREEN"), (9, "GREEN")])
+@pytest.mark.parametrize("n,cor", [(2, "RED"), (4, "RED"), (5, "GREEN"), (9, "GREEN")])
 def test_verde_so_com_5_vendas(tmp_path, n, cor):
     sold = _sold(200.0, n, n_unit=n, thin=n < 5)
     sold["min_sales_for_green"] = 5
     row = _cor(tmp_path, sold)
     assert row.deal_confidence == cor and row.total_margin_pct == 0.5
-    if cor == "YELLOW":
-        assert row.bucket == "review_required" and f"{n} venda(s) avulsa(s) < 5" in row.main_risk
+    if cor == "RED":   # poucas vendas é régua (24/12): margem à vista, fora dos aprovados
+        assert (row.bucket, row.reject_reason) == ("rejected", "poucas_vendas") and f"{n} venda(s) avulsa(s) < 5" in row.main_risk
 
 
 def test_arquivo_gerado_com_a_regra_antiga_nao_afrouxa(tmp_path):
     """sold_reference.json feito com mínimo 2 diz thin=False com 3 vendas."""
     assert _sold(200.0, 3)["min_sales_for_green"] == 2
-    assert _cor(tmp_path, _sold(200.0, 3)).deal_confidence == "YELLOW"
+    assert _cor(tmp_path, _sold(200.0, 3)).reject_reason == "poucas_vendas"
 
 
 def test_lote_nao_completa_as_5(tmp_path):
-    assert _cor(tmp_path, _sold(200.0, 6, n_unit=4)).deal_confidence == "YELLOW"
+    assert _cor(tmp_path, _sold(200.0, 6, n_unit=4)).reject_reason == "poucas_vendas"
 
 
 def test_agregacao_usa_5_por_padrao():

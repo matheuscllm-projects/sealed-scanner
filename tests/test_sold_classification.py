@@ -112,6 +112,21 @@ def test_amostra_fina_nunca_green(tmp_path):
     assert S_row.total_margin_pct == 0.5          # margem oficial intocada
 
 
+@pytest.mark.parametrize("n,esperado", [
+    (1, ("YELLOW", "review_required", "amostra fina de vendas", False)),     # dúvida de preço
+    (2, ("RED", "rejected", "", True)), (4, ("RED", "rejected", "", True)),  # régua: margem à vista
+    (5, ("GREEN", "real_opportunities", "", False))])
+def test_uma_venda_e_duvida_e_poucas_vendas_e_regua(tmp_path, n, esperado):
+    _write(tmp_path, sold=_sold(200.0, n), us={"captured_at": _now_iso(), "prices": {SKU: 300.0}})
+    cfg = _config()
+    cfg["sold_reference"]["min_sales_for_green"] = 5
+    row, ref = _run(tmp_path, price=500.0, cfg=cfg)
+    S.apply_sold_reference_guards([row], ref, cfg)
+    S.blank_doubts([row])
+    assert (row.deal_confidence, row.bucket, row.doubt_kind, S._is_regua(row)) == esperado
+    assert (row.total_margin_pct is None) == (n == 1)
+
+
 def test_sem_venda_cai_no_bin_marcado_e_nunca_green(tmp_path):
     _write(tmp_path, sold={"captured_at": _now_iso(), "entries": {}}, ebay=_bin(190.0))
     row, ref = _run(tmp_path, price=500.0)

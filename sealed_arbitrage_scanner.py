@@ -674,7 +674,8 @@ def output_bucket(row: "ScanRow") -> str:
 
 def _is_regua(row: "ScanRow") -> bool:
     """Linha certa que só não alcançou o corte: régua não é dúvida, mas régua e dúvida é dúvida."""
-    return row.bucket == "rejected" and row.reject_reason == "margem_total_abaixo_do_minimo" and not row.doubt_kind
+    return (row.bucket == "rejected" and row.reject_reason in ("margem_total_abaixo_do_minimo", "poucas_vendas")
+            and not row.doubt_kind)
 
 
 def blank_doubts(rows: list) -> None:
@@ -1648,7 +1649,8 @@ ACTION_REF_PEDIDA = "Conferir vendas recentes do produto no eBay antes de compra
 def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict) -> dict:
     """Modo `ebay_sold`: GREEN só com VENDA REALIZADA e amostra suficiente.
       - referência de fallback no BIN ativo (pedida) -> YELLOW review_required;
-      - vendas avulsas (lote não conta) < min_sales_for_green -> YELLOW review_required.
+      - preço apoiado numa venda avulsa só (ou nenhuma) é dúvida de PREÇO -> YELLOW review_required;
+      - de 2 até min_sales_for_green - 1 é régua: margem à vista, fora dos aprovados.
     RED/YELLOW e a margem oficial ficam intocados (é confiança, não preço — mesmo
     padrão do freshness guard). No-op fora do modo ebay_sold. Retorna contadores."""
     stats = {"bin_fallback": 0, "amostra_fina": 0}
@@ -1671,8 +1673,13 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
                                  ACTION_REF_PEDIDA, "sem venda: referência é anúncio ativo")
             stats["bin_fallback"] += 1
         elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
-            _downgrade_to_review(row, RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n),
-                                 ACTION_AMOSTRA_FINA, "amostra fina de vendas")
+            risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
+            if n_unit <= 1:
+                _downgrade_to_review(row, risk, ACTION_AMOSTRA_FINA, "amostra fina de vendas")
+            elif row.deal_confidence == "GREEN":     # a de margem baixa já está fora
+                row.deal_confidence, row.bucket, row.reject_reason = "RED", "rejected", "poucas_vendas"
+                row.main_risk = " | ".join([risk, *row.main_risk.split(" | ")[1:]])
+                row.recommended_action = ACTION_AMOSTRA_FINA
             stats["amostra_fina"] += 1
     return stats
 
@@ -1711,7 +1718,7 @@ def load_and_apply_sold(rows: list, ref_data: dict | None, config: dict,
             row.tcg_ref_brl, row.tcg_margin_pct = compute_ebay_margin(row.price_brl, float(t), fx)
     print(f"  [venda] referência de venda realizada: {stats['venda']} linhas com venda · "
           f"{stats['bin_fallback']} em fallback (BIN ativo, nunca GREEN) · {stats['sem']} sem referência · "
-          f"{guards['amostra_fina']} GREEN->YELLOW por amostra fina · "
+          f"{guards['amostra_fina']} fora dos aprovados por amostra fina · "
           f"{guards['bin_fallback']} GREEN->YELLOW por fallback")
     return stats
 
