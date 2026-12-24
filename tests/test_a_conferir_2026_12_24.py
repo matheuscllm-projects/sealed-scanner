@@ -103,3 +103,21 @@ def test_referencia_velha_tira_tambem_a_linha_de_regua(tmp_path, monkeypatch):
     for i, cor in (("BOA", "YELLOW"), ("REGUA", "RED")):   # régua e dúvida é dúvida
         assert (linhas[i]["Confiança do deal"], linhas[i]["Margem venda %"],
                 linhas[i]["Motivo da conferência"]) == (cor, "", "referência velha")
+
+
+FALSE_LINK = "Box [oferta](http://golpe.example/x) <img src=x onerror=a> `c` | https://golpe.example WWW.golpe.example a@golpe.example"
+
+
+def test_titulo_de_terceiro_nao_vira_link_html_nem_celula():
+    r = {"_bucket": "review_required", "ID Anúncio": "LIGA-1", "Título (BR)": FALSE_LINK,
+         "Produto (canônico)": "Box", "URL": "https://loja.example/item (1)|a",
+         "TCG URL": "", "eBay URL": "https://ebay.example/itm/1"}
+    line = next(x for x in snapshot.doubt_lines([r]) if x.startswith("| Liga"))
+    assert line.count("|") == 8                      # 7 células, nenhuma a mais
+    assert "<img" not in line and "`" not in line
+    titulo = line.split("|")[2]
+    assert "](" not in titulo and "://" not in titulo
+    assert "www." not in titulo.lower() and "@" not in titulo
+    assert snapshot.links_cell(r) in line
+    assert "[oferta](https://loja.example/item%20%281%29%7Ca)" in line
+    assert "[eBay](https://ebay.example/itm/1)" in line

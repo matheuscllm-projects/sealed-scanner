@@ -349,8 +349,10 @@ def fmt_pct(v) -> str:
 
 
 def _cell(text: str) -> str:
-    """Texto de terceiro dentro de tabela markdown: "|" ou quebra de linha partiria a linha."""
-    return " ".join(str(text).replace("|", "/").split())
+    """Texto de terceiro (título, vendedor) no markdown: sem partir a linha nem virar link ou HTML."""
+    limpo = str(text).translate(str.maketrans("|[]<>`", "/()‹›'")).replace("://", ": //")
+    limpo = re.sub(r"(?i)www\.", "www .", limpo).replace("@", " (at) ")   # o GitHub liga sozinho
+    return " ".join(limpo.split())
 
 
 def fmt_qty(v) -> str:
@@ -968,7 +970,7 @@ def main() -> None:
             lines.append("**⚠️ Conferir manualmente antes de comprar:**")
             lines.append("")
             for i, g in suspects:
-                lines.append(f"- **#{i}** {g['produto']}: {group_risco(g)}")
+                lines.append(f"- **#{i}** {_cell(g['produto'])}: {_cell(group_risco(g))}")
             lines.append("")
 
     lines.extend(doubt_lines(rows, sold_is_ref))
