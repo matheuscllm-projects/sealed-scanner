@@ -1,5 +1,6 @@
 """Quantidade no título (24/12/2026): só uma forma de lote divide o preço. Títulos dos dois pareceres do ptbr
 (pergunta 5 e os que davam errado aqui), nos três caminhos: anúncio ativo, venda nova e venda já guardada."""
+import re
 import sys
 from pathlib import Path
 
@@ -117,7 +118,7 @@ SOBRA = [
     "Meia {S} Booster Box", "{S} Booster Box Half", "½ {S} Booster Box", "0.5 {S} Booster Box", "{S} Booster Box 0,5",
     "1/4 {S} Booster Box", "{S} Booster Box 1/3", "{S} Quarter Box Booster Box", "{S} Booster Box 50%",
     "Prismatic Evolutions 2 Elite Trainer Box", "{S} Elite Trainer Box 2 Pack", "{S} Booster Bundle 2-Pack", "{S} Booster Box 2ct",
-    "{S} Booster Box-10", "{S} 2box", "{S} Booster Box 2boxes", "{S} 2ETB", "2x {S} Half Booster Box", "Mega Evolution 2 Booster Box",
+    "{S} Booster Box-10", "{S} 2box", "{S} Booster Box 2boxes", "{S} 2ETB", "2x {S} Half Booster Box",
 ]
 INTEIRO = [
     "{S} Booster Box 1/2 Price Shipping", "{S} Booster Box 1/2 off", "{S} Booster Box 50% off", "{S} Booster Box",
@@ -176,11 +177,49 @@ def test_oferta_ativa_recusada_por_quantidade_aparece_no_log(capsys):
     (Path(__file__).resolve().parents[1] / "sku_registry.yaml").read_text(encoding="utf-8"))["skus"] if e.get("set")}))
 def test_quantidade_que_sobra_vale_para_todo_set(set_name):
     for title in SOBRA:
-        lido = SI.detect_lot(title.replace("{S}", set_name))
-        assert lido[0] and lido[1] != 1, title.replace("{S}", set_name)
+        real = title.replace("{S}", set_name)
+        # "<série> 2 Booster Bundle" no singular é o número da coleção; no plural continua lote.
+        if re.search(r"(?:Evolution|Violet(?: 151)?) 2 Booster (?:Box|Bundle)$", real):
+            continue
+        lido = SI.detect_lot(real)
+        assert lido[0] and lido[1] != 1, real
 
 
 @pytest.mark.parametrize("title", ["Surging Sparks 2 Booster Box", "Surging Sparks Booster Box Qty 2", "Double Surging Sparks Booster Box",
                                    "Surging Sparks Booster Box 50%"])
 def test_quantidade_que_sobra_na_compra_vai_para_conferir(title):
     assert S.title_doubt(title, next(k for k in REGS[False] if k.id == "ssp-booster-box-en"))
+
+
+# Parecer do 3b54947: número de coleção ou de prazo não é quantidade; cada isenção tem o lote parecido ao lado.
+ISENTO = [
+    "{S} Scarlet & Violet 9 Booster Box", "Scarlet & Violet 9 {S} Booster Box", "Sword & Shield 9 {S} Elite Trainer Box",
+    "Sun & Moon 9 {S} Booster Bundle", "Mega Evolution 2 {S} Booster Box", "{S} Booster Box 2 Day Shipping",
+    "{S} Booster Box Ships in 1-2 Business Days", "{S} Booster Box Free 3 Day Shipping", "{S} Booster Box within 24 hours",
+    "{S} Booster Box Envio em 2 dias", "{S} Booster Box 30 Day Returns", "{S} Booster Box 1-3 Day Delivery",
+    "{S} Booster Box 24 Hour Dispatch", "{S} Booster Box Released March 28", "{S} Booster Box Over 500 sold",
+    "{S} Booster Box 100% Authentic", "{S} Booster Box 100% Original", "{S} Booster Box 100% positive",
+    "{S} Booster Box 079 Promo",
+    "{S} Blister Duplo", "Duplo Blister {S}",
+]
+LOTE_PARECIDO = [
+    "Scarlet & Violet 2 Booster Boxes {S}", "Sword & Shield 3 Booster Boxes {S}", "Mega Evolution 2 Booster Boxes {S}",
+    "{S} 2 Day Shipping - 3 Booster Boxes", "{S} Booster Box x3 ships within 24 hours", "{S} Booster Box Released March 28 qty 2",
+    "{S} Booster Box 500 sold 2 Booster Box", "{S} 100% Authentic 2 Booster Box", "{S} 50% Booster Box", "{S} Booster Box 100%",
+    "{S} Booster Box 02 unidades", "{S} 02 caixas Booster Box", "{S} 02 Booster Box", "{S} Booster Box Kit 02",
+    "{S} Booster Box dupla", "{S} Booster Box trio", "{S} par de Booster Box", "{S} 2 Blister Duplo",
+    "{S} Booster Box 2 - 3 Day Shipping", "{S} Booster Box 2 sold together", "{S} Booster Box releases May 2 Booster Boxes",
+]
+
+
+@pytest.mark.parametrize("title", ISENTO)
+def test_colecao_e_prazo_nao_sao_quantidade(title):
+    title = title.replace("{S}", "Surging Sparks")
+    assert SI.detect_lot(title) == (False, None)
+    assert not SI.leftover_quantity(SI.drop_neutral(title))
+
+
+@pytest.mark.parametrize("title", LOTE_PARECIDO)
+def test_lote_parecido_com_a_isencao_nao_leva_preco_cheio(title):
+    lote, unidades = SI.detect_lot(title.replace("{S}", "Surging Sparks"))
+    assert lote and unidades != 1

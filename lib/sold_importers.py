@@ -156,11 +156,14 @@ def loose_quantity(low: str) -> bool:
 # ou conteúdo do produto; sobrou quantidade diferente de 1 (algarismo ou extenso), é conferir.
 _Q_UNIT_AHEAD = r"(?![\s\-]*(?:x\b|un\w*|pcs\b|pc\b|(?:[a-z]+[\s\-]+){0,2}?(?:boxes|packs|bundles|caixas|displays|etbs)\b))"
 _Q_EXPLAINED_RE = re.compile(
-    r"\b(?:19|20)\d\d\b|\b151\b|\btwo legends\b|\b0\d{1,2}\b"                                    # ano, set, "079"
-    r"|\b(?:(?:megaevolucao|violeta|escudo|base set|vol(?:ume)?\.?|wave|series?|gen(?:eration)?|gear|starter deck(?: ex)?|deck)"
+    r"\b(?:19|20)\d\d\b|\b151\b|\btwo legends\b"                                                  # ano, set
+    r"|(?<!kit )(?<!com )(?<!qty )\b0\d{1,2}\b(?![\s\-]*(?:x\b|un|pcs|pc\b|caixas?|box|booster|packs?\b|pacotes?|etbs?|bundles?|displays?))"  # "079"
+    r"|\b(?:(?:megaevolucao|violeta|violet|escudo|shield|moon|evolution|base set|vol(?:ume)?\.?|wave|series?|gen(?:eration)?|gear|starter deck(?: ex)?|deck)"
     rf"\s*-?\s*\d{{1,2}}|(?:sv|swsh|sm|me|ev|xy) \d{{1,2}})(?:\.\d)?\b{_Q_UNIT_AHEAD}"
-    r"|\b(?:violet|shield|moon|evolution) \d(?=[\s\-]*(?:[a-z]+[\s\-]+){0,3}pack\b)"           # "Violet 9 Booster Pack"
-    r"|\b(?:[23]|two|three)[\s\-]*packs?\b(?=[^,]*\bblister)|(?<=\bblister )(?:[23]|two|three)[\s\-]*packs?\b|\bdouble pack\b|\b\d+ assort\b|\b\d\d-\d\d(?= edition\b)"
+    r"|\b\d{1,3}(?:(?:-| a | to )\d{1,3})?[\s\-]*(?:business[\s\-]+|working[\s\-]+)?(?:days?|hours?|hrs?|dias?|horas?)\b"  # prazo
+    r"|\breleased? (?:on )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?\b" + _Q_UNIT_AHEAD +
+    r"|\b\d+\+? sold\b(?! (?:as|together|in)\b)|\b100\s*%(?=\s*(?:authentic|original|positive|genuine|real|guarantee|satisfaction|legit))"
+    r"|\b(?:[23]|two|three)[\s\-]*packs?\b(?=[^,]*\bblister)|(?<=\bblister )(?:[23]|two|three)[\s\-]*packs?\b|\bdouble pack\b|\b\d+ assort\b|\bblister dupl[oa]\b|\bdupl[oa] blister\b|\b\d\d-\d\d(?= edition\b)"
     r"|\b(?:dp|op|eb|st|prb|fb|fp|p|rb)\d{0,2}-\d{2,3}\b"                                       # codigo de carta ou deck
     r"|(?<![\d/])1/2(?=[\s\-]*(?:price|off|shipping|dias|days)\b)|\bhalf(?=[\s\-]+(?:price|off|shipping)\b)"
     r"|\b\d{1,3}\s*%\s*(?:off|desconto)\b|\bsave \d{1,3}\s*%|\bbuy \d+\+?(?=,? (?:get|save)\b)"
@@ -171,15 +174,14 @@ _Q_CONTENT_RE = re.compile(rf"(?:(?:\b\d{{1,2}}\s*)?\bx[\s\-]*\d{{1,3}}\)?|\b\d{
     rf"|(?<![\d/#$.,])\b(?![123](?!\d))\d{{1,3}}[\s\-]*{_Q_ADJ}(?:pack|pk|pacote|ct|count)\b")
 _Q_LEFT_RE = re.compile(
     r"(?<![a-z\d.,/])\d+(?:[.,/]\d+)?(?=(?:un|und|unid|unidades?|pcs|pc|pk|ct|count|x|cx|box(?:es)?|etbs?|bundles?|packs?)?(?![a-z\d]))|(?<![a-z])x\d+\b|½|¼"
-    r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez"
+    r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|dupla|duplo|trio|par(?= de\b)"
     r"|double|triple|duo|pair|twin|half|metade|quarter|meia(?![\s\-]*(?:noite|lua)\b))\b")
 
 
-def leftover_quantity(low: str, one_pack: bool = False) -> bool:
-    """Sobrou quantidade que nada explica? `low` = título já sem parcela, estoque, limite e brinde.
-    `one_pack`: o produto é UM pacote, então nenhuma contagem é conteúdo."""
+def leftover_quantity(low: str) -> bool:
+    """Sobrou quantidade que nada explica? `low` = título já sem parcela, estoque, limite e brinde."""
     text = _Q_EXPLAINED_RE.sub(" ", low)
-    if not one_pack and _Q_HOLDER_RE.search(low):
+    if _Q_HOLDER_RE.search(low):
         text = _Q_CONTENT_RE.sub(" ", text)                          # "Booster Box 36 Packs": conteúdo
     return any(m[0].lstrip("x0") != "1" for m in _Q_LEFT_RE.finditer(text))
 # ── fim do bloco igual ─────────────────────────────────────────────────────────────────────────────────
