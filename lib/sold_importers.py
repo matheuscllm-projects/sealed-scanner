@@ -35,7 +35,7 @@ from lib.analysis import history_store as store
 # Import duro de propósito (revisão v2): um fallback local silencioso esconderia o scanner
 # quebrado e deixaria as duas cópias divergirem.
 from sealed_arbitrage_scanner import (
-    PACK_ADJECTIVES, VARIATION_RE, contains_term, drop_stock, ebay_side_terms, normalize, only_the_card, quantity_text)
+    PACK_ADJECTIVES, VARIATION_RE, contains_term, extra_words, drop_stock, ebay_side_terms, normalize, only_the_card, quantity_text)
 
 # Marcadores de OUTRO idioma (whole-word, sem acento). Ausência de marcador = inglês.
 NON_EN_LANGUAGE_TERMS = (
@@ -384,7 +384,7 @@ def _sku_terms(sku) -> dict:
                               + list(over.get("extra_exclude_terms") or []))
 
         def get(k, d=None):
-            if k in ("id", "name", "product_type", "era_umbrella"):
+            if k in ("id", "name", "product_type", "era_umbrella", "set_code"):
                 return sku.get(k, d)
             if k == "set_name":
                 return sku.get("set", d)
@@ -403,6 +403,7 @@ def _sku_terms(sku) -> dict:
         "name": get("name", "") or "",
         "product_type": get("product_type", "") or "",
         "set_name": get("set_name", "") or "",
+        "set_code": get("set_code", "") or "",
         "era_umbrella": bool(get("era_umbrella", False)),
     }
 
@@ -440,7 +441,10 @@ def _gate(title: str, norm: str, t: dict, foreign: dict | None) -> bool:
     # na referência de venda) — os tokens de lote herdados do lado da Liga ficam neutros.
     if any(_has(norm, x) for x in t["exclude_terms"] if x not in LOT_NEUTRAL_EXCLUDES):
         return False
-    return not sold_only_reject(title, norm, t, foreign)
+    if sold_only_reject(title, norm, t, foreign):
+        return False
+    own = [t["product_type"], t["set_name"], t["set_code"], *t["set_terms"], *t["type_terms"], *t["requires_terms"]]
+    return not extra_words(title, t["id"], t["name"], own, t["set_code"])
 
 
 @functools.lru_cache(maxsize=None)

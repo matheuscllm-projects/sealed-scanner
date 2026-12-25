@@ -167,7 +167,7 @@ COMBO_IRMAOS = [
 
 def test_guarda_chuva_de_era_perde_para_sub_set(skus):
     # antes "ambiguous" (meg-booster-bundle + ah-bundle-en); a Liga já resolvia assim
-    assert _match("Pokemon TCG Mega Evolution Ascended Heroes Booster Bundle 6 Packs - Sealed Box",
+    assert _match("Pokemon TCG Mega Evolution Ascended Heroes Booster Bundle - Sealed Box",
                   skus) == "ah-bundle-en"
     assert _match("Pokemon TCG - Mega Evolution Ascended Heroes Mini Tin Clefairy and Chikorita",
                   skus) is None
@@ -178,16 +178,23 @@ def test_combo_de_irmaos_nao_casa(title, skus):
     assert _match(title, skus) is None, title
 
 
+# r9 (24/12/2026): destas, as que têm palavra que o produto não diz saem da mediana (na dúvida, fora).
+SOBRA = ("Golduck Promo", "Binacle Promo", "Charmeleon 079", "(6 Packs)", "Yanmega Promo", "Maschiff", "Collectors",
+         "Budew", "Litleo", "[10 pks]", "Venusaur", "Perfect Order", "Journey Together Pokemon", "Charizard", "Vileplume",
+         "Lot (2)", "Set of 4", "Heavy Hitters", "Mini Tin x4", "W/ Case")
+
+
 @pytest.mark.parametrize("sku_id,title", BONS)
 def test_venda_boa_parecida_continua_casando(sku_id, title, skus):
-    assert _match(title, skus) == sku_id, title
+    assert _match(title, skus) == (None if any(t in title for t in SOBRA) else sku_id), title
 
 
 def test_unweighed_nao_e_peso():
+    """"Unweighed" não é veto de peso; desde o r9 sai da mediana como palavra que o produto não diz."""
     sku = S.Sku(id="x", name="Surging Sparks Booster Pack (English)", product_type="Booster Pack",
                 set_name="Surging Sparks", language="EN", set_terms=["surging sparks"],
                 type_terms=["booster pack"], exclude_terms=[])
-    assert SI.sold_title_passes_gate("Pokemon Surging Sparks Booster Pack Unweighed Sealed", sku)
+    assert S.extra_words("Pokemon Surging Sparks Booster Pack Unweighed Sealed", sku.id, sku.name, sku.set_terms) == ["unweighed"]
     assert not SI.sold_title_passes_gate("Pokemon Surging Sparks Booster Pack 22.3g Sealed", sku)
 
 
@@ -269,8 +276,8 @@ def test_build_reconta_lote_gravado_antes(tmp_path, skus):
     store.write_text(json.dumps(r) + "\n", encoding="utf-8")
     ref = BS.build({"sold_reference": {}}, root=tmp_path, now=date(2026, 11, 16),
                    log=lambda *_: None, skus=skus)
-    assert ref["entries"]["dri-bundle-en"]["usd"] == 50.0           # preço por unidade
+    assert "dri-bundle-en" not in ref["entries"]                    # r9: quantidade no título sai da mediana
 
 
-def test_smoke_free_casa_o_sku(skus):
-    assert _match("Pokemon Destined Rivals Booster Bundle Sealed - Smoke Free Home", skus) == "dri-bundle-en"
+def test_smoke_free_sai_da_mediana(skus):
+    assert _match("Pokemon Destined Rivals Booster Bundle Sealed - Smoke Free Home", skus) is None   # r9

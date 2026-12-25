@@ -3,6 +3,13 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-24 — palavra que sobra no título
+
+- Palavra que o título tem e o produto não (`palavra_que_sobra.py`): na compra vai a conferir; na venda e no anúncio de
+  referência sai da mediana. Quantidade, lote, personagem da lata, promo e carta avulsa com o nome da coleção entram aí.
+- Neutros: texto de vendedor e de frete, o número da coleção do próprio SKU, "pré-venda", "single"/"loose" em pacote
+  avulso, "factory shrink"/"shrink wrapped" e "exclusive" em SKU Pokemon Center.
+
 ## 2026-12-24 — venda descolada, jogo sem fonte de vendas e avisos à vista
 
 - Venda descolada do TCGplayer vai a conferir mesmo passando no corte contra o TCG.

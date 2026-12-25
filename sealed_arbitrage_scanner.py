@@ -51,6 +51,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from palavra_que_sobra import leftover
+
 try:
     import yaml
 except ImportError:
@@ -420,6 +422,50 @@ def lone_term(norm: str, sku) -> str | None:
     return next((t for t in _LONE_TERM_RE.findall(norm) if not contains_term(own, t)), None)
 
 
+# Palavra que sobra no anúncio (`palavra_que_sobra.py`): o que o anúncio diz e o nome do produto não. Aqui ficam só os
+# NEUTROS; decide a compra (a conferir) e a venda ou o anúncio de referência (fora da mediana), por `extra_words`.
+_NEUTRAL_SELLER = (
+    "selado selada lacrado lacrada sealed factory new novo nova nwt mint brand original oficial official authentic genuine "
+    "ship ships shipping shiping shipped tracked free frete gratis fast ready in hand usa us br brasil r w reais stock estoque pronta "
+    "entrega envio imediato tcg pokemon onepiece one piece game card cards trading english ingles ing en eng pt version versao "
+    "caixa box booster boosters pack packs pacote pacotes display blister triplo duplo and with com para por de do da e the of "
+    "set colecao collection colecionavel edicao vol volume unidade un 1 jogo estampas ilustradas cartas treinador avancado "
+    "elite trainer etb escarlate violeta scarlet violet sword shield espada escudo mega megaevolucao megaevolucoes evolucao "
+    "evolution sv swsh me")
+# Número da coleção: neutro só quando é o do set do próprio SKU e vem junto do nome da série.
+_SET_NUMBER = {"SVI": "1", "PAL": "2", "OBF": "3", "MEW": "3.5", "PAR": "4", "PAF": "4.5", "TEF": "5", "TWM": "6",
+               "SFA": "6.5", "SCR": "7", "SSP": "8", "PRE": "8.5", "JTG": "9", "DRI": "10", "BLK": "10.5", "WHT": "10.5",
+               "MEG": "1", "PHF": "2", "AH": "2.5", "ASC": "2.5", "PO": "3", "CR": "4", "PB": "5", "SWSH8": "8",
+               "SWSH10": "10", "SWSH12": "12"}
+_SERIES = (r"(?:sv|swsh|me|escarlate e violeta|scarlet (?:&|and) violet|megaevolu\w+|mega evolution|"
+           r"espada e escudo|sword (?:&|and) shield)")
+_SAID_ANYWAY_RE = re.compile(                      # "no shrink" continua dúvida
+    r"(?i)(?<!no )(?<!not )(?<!sem )\b(?:factory[ -]shrink|shrink[ -]?wrap(?:ped)?)\b")
+_ONE_PACK_RE = re.compile(r"(?i)\b(?:single|loose)\b(?=(?:\W+\w+){0,2}?\W+(?:pack|pacote)\b)")   # só em SKU de pacote avulso
+_SERIES_CODE_RE = re.compile(r"(?i)\b(?:sv|swsh|me)-?0?(\d{1,2}(?:\.\d)?)\b")   # "SV10": drop_neutral o apaga
+
+
+def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "") -> list[str]:
+    """Palavras que só o anúncio tem: versão, personagem, quantidade, estado ou origem que o produto não diz."""
+    from lib.sold_importers import detect_lot, drop_neutral, leftover_quantity   # tardio: sold_importers importa este módulo
+    text = _SAID_ANYWAY_RE.sub(" ", title)
+    if re.search(r"(?i)\bbooster pack\b", name):
+        text = _ONE_PACK_RE.sub(" ", text)
+    number = _SET_NUMBER.get(set_code)
+    other_sets = [m[0].lower() for m in _SERIES_CODE_RE.finditer(title) if m[1] != number]
+    if number:
+        text = re.sub(rf"(?i)\b{_SERIES}\s*[-–]?\s*0?{re.escape(number)}(?![.\d])(?!\s*(?:x|booster|pack|pacote|box|caixa))",
+                      " ", text)
+    own = " ".join(map(str, [name, sku_id.replace("-", " "), *own_terms]))
+    if "pokemon center" in normalize(name):
+        own += " exclusive"                                 # mesmo apelido de _NAME_ALIASES
+    text = drop_neutral(text)
+    found = leftover(text, name, f"{_NEUTRAL_SELLER} {own}")[0]
+    if "boxes" in found and not detect_lot(title)[0] and not leftover_quantity(quantity_text(text)):
+        found.remove("boxes")
+    return found + [c for c in other_sets if c not in found and not contains_term(normalize(own), c)]
+
+
 def title_doubt(title: str, sku) -> str | None:
     """Motivo para conferir o anúncio à mão antes de virar GREEN; None = título limpo.
 
@@ -452,6 +498,11 @@ def title_doubt(title: str, sku) -> str | None:
             return f"Título fala em {count.group(1)} pacotes, menos que uma caixa inteira"
     if term := lone_term(norm, sku):
         return f"Título diz \"{term}\": pode não ser o mesmo produto, quantidade ou condição da referência"
+    side = ebay_side_terms(sku)
+    own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
+           sku.set_name, sku.set_code]
+    if extra := extra_words(title, sku.id, sku.name, own, sku.set_code):
+        return f"Título diz o que o produto não diz ({', '.join(extra)}): pode ser outra versão, quantidade ou produto"
     return None
 
 
@@ -586,6 +637,7 @@ class Sku:
     bulk_qty: int = 1
     # Pacotes dentro do produto (registry); 0 = não informado.
     pack_count: int = 0
+    set_code: str = ""
     # SKU "guarda-chuva de era": o set é o nome de uma ERA que prefixa títulos
     # dos sub-sets (ex.: "Mega Evolution" prefixa Perfect Order, Chaos Rising,
     # Ascended Heroes, Phantasmal Flames...). Quando um anúncio casa este SKU E
@@ -799,6 +851,7 @@ def build_registry(registry_data: dict) -> list[Sku]:
             name=entry.get("name", entry["id"]),
             product_type=entry.get("product_type", ""),
             set_name=entry.get("set", ""),
+            set_code=entry.get("set_code", ""),
             language=entry.get("language", ""),
             set_terms=match.get("set_terms", []),
             type_terms=match.get("type_terms", []),

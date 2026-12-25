@@ -61,8 +61,8 @@ def test_gate_aceita_ingles_sem_marcador_e_exige_set_e_tipo():
     assert not SI.sold_title_passes_gate("Pokemon TCG Prismatic Booster Box", _sku())
 
 
-def test_gate_lote_nao_veta_mas_exclude_de_tipo_sim():
-    assert SI.sold_title_passes_gate("Lot of 2 Pokemon Surging Sparks Booster Box", _sku())
+def test_gate_lote_e_exclude_de_tipo_saem_da_mediana():
+    assert not SI.sold_title_passes_gate("Lot of 2 Pokemon Surging Sparks Booster Box", _sku())
     assert not SI.sold_title_passes_gate("Pokemon Surging Sparks Booster Box Bundle", _sku())
 
 

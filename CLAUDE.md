@@ -170,7 +170,9 @@ Erros recorrentes (3 famílias — detalhe no manual):
    código). Comparação pulada (TCG vencido ou sem o SKU) deixa o aviso "sem comparação com o TCGplayer". Jogo sem
    fonte de vendas (One Piece) só aprova contra o preço de mercado do TCGplayer, com o aviso "sem checagem de
    vendas" e total separado; outra referência, ou checagem que não rodou onde há fonte, fica RED com a margem.
-   Todo aviso novo entra em `AVISOS` e precisa chegar ao CSV, ao XLSX e ao markdown.
+   Todo aviso novo entra em `AVISOS` e precisa chegar ao CSV, ao XLSX e ao markdown. **Palavra que sobra no título**
+   (`palavra_que_sobra.py`, cópia igual nos scanners): a conferir na compra, fora da mediana na venda; os neutros ficam
+   em `extra_words`.
 
 ## 📤 Entrega de resultados (MANDATÓRIO)
 

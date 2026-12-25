@@ -154,7 +154,12 @@ def title_passes_gate(title: str, sku, foreign_terms=(), ignore_quantity: bool =
         return False        # carta tirada da caixa, ou caixa com N unidades
     if any(S.contains_term(norm, t) for t in foreign_terms):
         return False        # cita OUTRO set do registry
-    return S.title_has_terms(norm, **S.ebay_side_terms(sku))
+    side = S.ebay_side_terms(sku)
+    if not S.title_has_terms(norm, **side):
+        return False
+    own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
+           getattr(sku, "set_name", ""), getattr(sku, "set_code", "")]
+    return ignore_quantity or not S.extra_words(title, sku.id, sku.name, own, sku.set_code)
 
 
 def select_lowest(sku, items: list[dict], ref_usd: float | None,
@@ -261,11 +266,11 @@ def build_reference(skus: list, us_prices: dict, client, game_word: str,
                                       min_price=min_price)
                 total = None
             entry = select_lowest(sku, items, ref_usd, foreign_terms)
-            for it in items:          # recusado só pela quantidade: fica no log, para conferir à mão
+            for it in items:          # recusado só pela quantidade ou por palavra que sobra: fica no log, para conferir
                 title = it.get("title") or ""
                 if (not title_passes_gate(title, sku, foreign_terms)
                         and title_passes_gate(title, sku, foreign_terms, ignore_quantity=True)):
-                    print(f"      quantidade no título, fora do preço, conferir: {title} {it.get('itemWebUrl') or ''}")
+                    print(f"      quantidade ou palavra que o produto não diz, fora do preço, conferir: {title} {it.get('itemWebUrl') or ''}")
             # Campos ADITIVOS de oferta (análise): nunca mudam status/usd/url.
             if total is not None:
                 entry["active_count"] = total
