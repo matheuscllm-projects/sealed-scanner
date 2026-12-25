@@ -60,11 +60,11 @@ def _md(monkeypatch, tmp_path, modulo, scan):
 def test_duvida_sai_da_conta_em_todas_as_saidas(tmp_path, monkeypatch):
     scan = _scan(tmp_path, monkeypatch)
     linhas = {r["ID Anúncio"]: r for r in csv.DictReader((scan / "unified_deals.csv").open(encoding="utf-8"))}
-    for i, cor, motivo in (("ANOMALA", "RED", "margem anômala"), ("FINA", "YELLOW", "amostra fina de vendas")):
+    for i, cor, motivo in (("ANOMALA", "RED", "margem anômala"), ("FINA", "YELLOW", "sem referência: só 1 venda(s)")):
         r = linhas[i]
         assert (r["Confiança do deal"], r["Motivo da conferência"]) == (cor, motivo)
         assert [r.get(c, "") for c in VAZIAS] == [""] * 5 and "%" not in r["Risco principal"], r["Risco principal"]
-        assert r["Preço BR (R$)"] and r["Preço US (R$)"]
+        assert r["Preço BR (R$)"] and bool(r["Preço US (R$)"]) == (i != "FINA")   # 1 venda: sem preço
     assert (linhas["BOA"]["Confiança do deal"], linhas["BOA"]["Margem venda %"]) == ("GREEN", "50.50")
     assert (linhas["REGUA"]["Confiança do deal"], linhas["REGUA"]["Margem venda %"]) == ("RED", "10.89")
 
@@ -81,12 +81,12 @@ def test_duvida_sai_da_conta_em_todas_as_saidas(tmp_path, monkeypatch):
     antes, resto = md.split("## 🟡 A conferir", 1)
     conferir = resto.split("\n## ")[0]
     assert "liga/ANOMALA" not in antes and "liga/FINA" not in antes
-    assert "Por motivo: margem anômala 1 · amostra fina de vendas 1" in conferir
+    assert "Por motivo: margem anômala 1 · sem referência: só 1 venda(s) 1" in conferir
     assert conferir.index("liga/ANOMALA") < conferir.index("liga/FINA") and "%" not in conferir.replace("%2", "")
     assert "| — | 🔴 RED" not in antes.split("### ")[0]
 
     simples = _md(monkeypatch, tmp_path, snapshot_friendly, scan)
-    assert "Por motivo: margem anômala 1 · amostra fina de vendas 1" in simples
+    assert "Por motivo: margem anômala 1 · sem referência: só 1 venda(s) 1" in simples
     assert "**0** produto(s) reprovados" in simples
 
     saida = tmp_path / "entrega.xlsx"

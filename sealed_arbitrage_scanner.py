@@ -1436,6 +1436,10 @@ def classification_reference_label(config: dict) -> str:
     return "eBay US (menor anúncio ativo)" if src == "ebay" else "TCGPlayer"
 
 
+# Menos vendas que isto = sem preço de referência (Diretor, 25/12). O corte é só aqui; pode subir (ex.: 5).
+MIN_SALES_FOR_PRICE = 3
+
+
 def load_classification_reference(config: dict, script_dir: Path) -> tuple[dict, dict]:
     """Carrega a referência de CLASSIFICAÇÃO conforme o config.
 
@@ -1494,6 +1498,9 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
             "n_unit": (e["n_unit"] if e.get("n_unit") is not None
                        else int(e.get("n") or 0) - int(e.get("from_lot_n") or 0)),
         }
+        # A entrada fica (link das vendas; não cai no anúncio ativo), só o preço sai.
+        if entries[sid]["n_unit"] < MIN_SALES_FOR_PRICE:
+            entries[sid]["usd"] = None
     if c.get("fallback_to_active_bin", True):
         for sid, b in (bin_data.get("entries") or {}).items():
             # anúncio ativo SEM url não serve de fallback: a entrega exige o link de referência
@@ -1512,7 +1519,7 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
                                    int(c["min_sales_for_green"])),
         "_missing_sold": sold is None,
     }
-    prices = {sid: e["usd"] for sid, e in entries.items()}
+    prices = {sid: e["usd"] for sid, e in entries.items() if e["usd"]}
     return ref_data, prices
 
 
@@ -1801,8 +1808,8 @@ ACTION_REF_PEDIDA = "Conferir vendas recentes do produto no eBay antes de compra
 def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict) -> dict:
     """Modo `ebay_sold`: GREEN só com VENDA REALIZADA e amostra suficiente.
       - referência de fallback no BIN ativo (pedida) -> YELLOW review_required;
-      - preço apoiado numa venda avulsa só (ou nenhuma) é dúvida de PREÇO -> YELLOW review_required;
-      - de 2 até min_sales_for_green - 1 é régua: margem à vista, fora dos aprovados.
+      - menos de MIN_SALES_FOR_PRICE vendas nem chega aqui: não tem preço (ver load_classification_reference);
+      - daí até min_sales_for_green - 1 é régua: margem à vista, fora dos aprovados.
     RED/YELLOW e a margem oficial ficam intocados (é confiança, não preço — mesmo
     padrão do freshness guard). No-op fora do modo ebay_sold. Retorna contadores."""
     stats = {"bin_fallback": 0, "amostra_fina": 0}
@@ -1828,9 +1835,7 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
             stats["bin_fallback"] += 1
         elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
             risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
-            if n_unit <= 1:
-                _downgrade_to_review(row, risk, ACTION_AMOSTRA_FINA, "amostra fina de vendas")
-            elif row.deal_confidence == "GREEN":     # a de margem baixa já está fora
+            if row.deal_confidence == "GREEN":       # a de margem baixa já está fora
                 row.deal_confidence, row.bucket, row.reject_reason = "RED", "rejected", "poucas_vendas"
                 row.main_risk = " | ".join([risk, *row.main_risk.split(" | ")[1:]])
                 row.recommended_action = ACTION_AMOSTRA_FINA
@@ -1863,6 +1868,9 @@ def load_and_apply_sold(rows: list, ref_data: dict | None, config: dict,
             row.sold_n = int(e.get("sold_n") or 0)
             row.sold_last = e.get("last_sold") or ""
             row.sold_url = e.get("url") or ""
+            if e["usd"] is None and row.reject_reason == "sem_referencia_us":
+                _para_conferir(row, f"sem referência: só {e['n_unit']} venda(s)")
+                row.reject_reason, row.main_risk, row.recommended_action = "", row.doubt_kind, ACTION_AMOSTRA_FINA
             stats["venda" if row.ref_kind == REF_KIND_SOLD else "bin_fallback"] += 1
         else:
             stats["sem"] += 1

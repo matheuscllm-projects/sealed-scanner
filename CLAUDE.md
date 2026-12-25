@@ -159,7 +159,7 @@ Erros recorrentes (3 famílias — detalhe no manual):
   (agente revisor). Sondas manuais: `probe_liga_sealed.py`, `probe_olx_local.py`.
 
 6. **Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026).** Match
-   ambíguo, título ou idioma duvidoso, quantidade, preço de uma venda só (poucas vendas é régua), referência velha,
+   ambíguo, título ou idioma duvidoso, quantidade, menos de 3 vendas (sem preço; poucas vendas é régua), referência velha,
    de anúncio ativo ou divergente, margem anômala e preço ilegível: a linha fica
    sem margem, ROI e lucro, fora de aprovados, posições, totais e da análise, e só
    aparece em "A conferir" (motivo na coluna `Motivo da conferência`, que o
@@ -260,7 +260,9 @@ Erros recorrentes (3 famílias — detalhe no manual):
   `data/sold_reference.json`; store `data/history/ebay_sold.jsonl`, coleta da
   página de vendidos no Chrome logado). Amostra fina (menos de 5 vendas
   avulsas, `min_sales_for_green`, operador 2026-12-22; lote não conta) e fallback no menor
-  anúncio ativo (marcado) nunca são GREEN (uma venda só ou anúncio ativo = YELLOW a conferir; 2 a 4
+  anúncio ativo (marcado) nunca são GREEN. **Produto sem o mínimo sai "sem referência", nunca com preço sobre 1 ou 2
+  vendas** (Diretor, 25/12/2026; `MIN_SALES_FOR_PRICE`): preço de referência, margem, ROI e lucro vazios, em "A
+  conferir", com o link das vendas e sem cair no anúncio ativo. (Anúncio ativo, sem venda = YELLOW a conferir; 3 a 4
   vendas = régua, RED com a margem, 24/12/2026); sem nada = RED
   `sem_referencia_us`; o freshness guard vale igual. TCGplayer vira informativo
   (`Ref. TCG`, `Margem vs TCG %`). Entrega: `[oferta] · [eBay vendido] · [TCG]`

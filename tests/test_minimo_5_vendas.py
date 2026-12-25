@@ -29,7 +29,7 @@ def _cor(tmp_path, sold):
     return row
 
 
-@pytest.mark.parametrize("n,cor", [(2, "RED"), (4, "RED"), (5, "GREEN"), (9, "GREEN")])
+@pytest.mark.parametrize("n,cor", [(3, "RED"), (4, "RED"), (5, "GREEN"), (9, "GREEN")])
 def test_verde_so_com_5_vendas(tmp_path, n, cor):
     sold = _sold(200.0, n, n_unit=n, thin=n < 5)
     sold["min_sales_for_green"] = 5

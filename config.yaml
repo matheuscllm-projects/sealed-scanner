@@ -112,7 +112,7 @@ references:
 sold_reference:
   window_days: 90            # vendas dos últimos N dias (fronteira inclusiva)
   # Operador 2026-12-22: 5 vendas avulsas (era 2; com 2, uma venda errada decidia a
-  # mediana). Menos que isso = amostra fina -> nunca GREEN (YELLOW). Lote não conta.
+  # mediana). Menos que isso = amostra fina -> nunca GREEN. Com 1 ou 2 nem há preço (MIN_SALES_FOR_PRICE). Lote não conta.
   min_sales_for_green: 5
   fallback_to_active_bin: true   # SKU sem venda -> menor anúncio ativo, MARCADO, nunca GREEN
   require_us: true           # só venda nos EUA entra na mediana

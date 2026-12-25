@@ -153,3 +153,41 @@ def test_quantidade_no_sku_de_case_tambem_fica_fora_da_referencia():
     assert SI.sold_title_passes_gate(base, sku)
     assert not SI.sold_title_passes_gate(f"{base} (2)", sku)       # o "2" de "Vol. 2" não o torna neutro
     assert not BE.title_passes_gate(f"{base} (2)", sku)
+
+
+def _linha_com_vendas(tmp_path, n):
+    from tests.test_sold_classification import _config, _run, _sold, _write, _now_iso, SKU
+    _write(tmp_path, sold=_sold(200.0, n), ebay={"captured_at": _now_iso(), "entries": {SKU: {
+        "usd": 190.0, "status": "ok", "url": "https://www.ebay.com/itm/222222222222"}}},
+        us={"captured_at": _now_iso(), "prices": {SKU: 300.0}})
+    cfg = _config()
+    cfg["sold_reference"]["min_sales_for_green"] = 5
+    row, _ = _run(tmp_path, price=500.0, cfg=cfg)
+    S.blank_doubts([row])
+    return row
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_uma_ou_duas_vendas_saem_sem_referencia_nas_quatro_saidas(tmp_path, monkeypatch, n):
+    from tests import test_r8_2026_12_24 as R8
+    from tests.test_sold_classification import _config
+    monkeypatch.setattr(R8, "_op", lambda *a: _config())                        # colunas do modo ebay_sold
+    row = _linha_com_vendas(tmp_path, n)
+    motivo = f"sem referência: só {n} venda(s)"
+    assert (row.us_price_usd, row.us_price_brl, row.total_margin_pct, row.roi_pct, row.gross_profit_brl) == (None,) * 5
+    assert (S.output_bucket(row), row.doubt_kind, row.sold_url) == (
+        "review_required", motivo, "https://www.ebay.com/itm/111111111111")      # nem o anúncio ativo entra no lugar
+    _csv, xlsx, _md, simples = R8._saidas(tmp_path, monkeypatch, row)
+    SNAP = R8.SNAP
+    linhas = SNAP.collect_rows_unified(tmp_path / "unified_x", include_unpriced=True)
+    assert len(linhas) == 1                                                        # não some
+    md = "\n".join(SNAP.doubt_lines(linhas, sold_mode=True))
+    for saida in (xlsx, md, simples):
+        assert motivo in saida
+    assert "itm/111111111111" in md and "itm/111111111111" in xlsx
+
+
+def test_tres_vendas_mostram_a_margem_e_ficam_fora_das_aprovadas(tmp_path):
+    row = _linha_com_vendas(tmp_path, 3)
+    assert (row.us_price_usd, row.total_margin_pct) == (200.0, 0.5)
+    assert (row.deal_confidence, row.reject_reason, row.doubt_kind) == ("RED", "poucas_vendas", "")
