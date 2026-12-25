@@ -158,12 +158,28 @@ Erros recorrentes (3 famílias — detalhe no manual):
   (skills de execução autônoma/metas) e `.claude/agents/sealed-reviewer.md`
   (agente revisor). Sondas manuais: `probe_liga_sealed.py`, `probe_olx_local.py`.
 
+6. **Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026).** Match
+   ambíguo, título ou idioma duvidoso, quantidade, versão mais barata do mesmo produto, menos de 3 vendas (sem preço; poucas vendas é régua), referência velha,
+   de anúncio ativo ou divergente, margem anômala e preço ilegível: a linha fica
+   sem margem, ROI e lucro, fora de aprovados, posições, totais e da análise, e só
+   aparece em "A conferir" (motivo na coluna `Motivo da conferência`, que o
+   scanner grava; as saídas leem). **Régua não é dúvida:** abaixo de 30% sai RED,
+   com a margem, sem posição. Régua com dúvida é dúvida (RED sem margem, em "A
+   conferir"). **Venda descolada do TCGplayer vai a
+   conferir mesmo que ainda passe no corte contra o TCG** (24/12/2026; a regra anterior, de 28/08, era escolha de
+   código). Comparação pulada (TCG vencido ou sem o SKU) deixa o aviso "sem comparação com o TCGplayer". Jogo sem
+   fonte de vendas (One Piece) só aprova contra o preço de mercado do TCGplayer, com o aviso "sem checagem de
+   vendas" e total separado; outra referência, ou checagem que não rodou onde há fonte, fica RED com a margem.
+   Todo aviso novo entra em `AVISOS` e precisa chegar ao CSV, ao XLSX e ao markdown. **Palavra que sobra no título**
+   (`palavra_que_sobra.py`, cópia igual nos scanners): a conferir na compra, fora da mediana na venda; os neutros ficam
+   em `extra_words`.
+
 ## 📤 Entrega de resultados (MANDATÓRIO)
 
 - **Entrega = colar VERBATIM o markdown do `scripts/snapshot.py` no chat.**
   NUNCA montar tabela à mão, nunca XLSX/CSV por padrão (arquivo só se o operador
   pedir explicitamente). **No chat vai só o cabeçalho + a tabela "Produtos
-  acionáveis (GREEN+YELLOW)" completa** (operador, 2026-09-02); escada por
+  acionáveis (GREEN)" completa e a lista "A conferir"** (operador, 2026-09-02); escada por
   unidade, ranking com os RED e "Decisão de venda" ficam no `.md` e só entram
   no chat quando o operador pedir análise de um produto específico.
 - Formato = modelo MYP cross-scanner (padrão do operador, 2026-06-20) **adaptado
@@ -244,7 +260,10 @@ Erros recorrentes (3 famílias — detalhe no manual):
   `data/sold_reference.json`; store `data/history/ebay_sold.jsonl`, coleta da
   página de vendidos no Chrome logado). Amostra fina (menos de 5 vendas
   avulsas, `min_sales_for_green`, operador 2026-12-22; lote não conta) e fallback no menor
-  anúncio ativo (marcado) nunca são GREEN (YELLOW); sem nada = RED
+  anúncio ativo (marcado) nunca são GREEN. **Produto sem o mínimo sai "sem referência", nunca com preço sobre 1 ou 2
+  vendas** (Diretor, 25/12/2026; `MIN_SALES_FOR_PRICE`): preço de referência, margem, ROI e lucro vazios, em "A
+  conferir", com o link das vendas e sem cair no anúncio ativo. (Anúncio ativo, sem venda = YELLOW a conferir; 3 a 4
+  vendas = régua, RED com a margem, 24/12/2026); sem nada = RED
   `sem_referencia_us`; o freshness guard vale igual. TCGplayer vira informativo
   (`Ref. TCG`, `Margem vs TCG %`). Entrega: `[oferta] · [eBay vendido] · [TCG]`
   (`[eBay ativo]` no fallback). Ordem dos builders no `run_liga_local.py`:

@@ -128,8 +128,9 @@ argumentos pega o `results/unified_*` **mais recente do jogo** e escreve
   anúncio ativo US)` — o `[eBay]` aparece só quando a referência de venda cobriu
   o SKU. Links lidos do CSV/registry — **nunca invente URL**.
 - **No chat vai SÓ a primeira tabela** (operador, 2026-09-02): cole o cabeçalho
-  do snapshot + a seção "🟢🟡 Produtos acionáveis (GREEN + YELLOW)" completa,
-  verbatim. **NÃO** cole por default a escada "Quantidades e preços por unidade",
+  do snapshot + as seções "🟢 Produtos acionáveis (GREEN)" e "🟡 A conferir"
+  completas, verbatim. Linha a conferir não tem margem e não entra em conta nenhuma:
+  não calcule nem estime uma. **NÃO** cole por default a escada "Quantidades e preços por unidade",
   o "Ranking completo por produto" (RED) nem a "Decisão de venda por produto" —
   esses blocos ficam no `.md` e só entram no chat quando o operador **pedir
   análise de um produto específico** (aí cole o bloco `#N — nome` daquele

@@ -100,7 +100,7 @@ def test_kit_de_pre_lancamento_e_produto_nao_pre_venda(pokemon):
 
 
 def test_case_que_e_o_proprio_produto_continua_verde(onepiece):
-    row = _classify("The Time of Battle Booster Box Case (6 caixas)", onepiece, source="liga")
+    row = _classify("The Time of Battle Booster Box Case", onepiece, source="liga")
     assert (row.deal_confidence, row.sku_id) == ("GREEN", "op16-booster-box-case-en")
 
 

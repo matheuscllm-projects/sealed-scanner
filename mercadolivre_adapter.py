@@ -54,6 +54,7 @@ from pathlib import Path
 
 from lib.env import load_dotenv_if_present
 from lib.errors import SourceBlockedError, coverage_gaps
+from lib.readings import note_duplicate
 from lib.firecrawl import FirecrawlFetcher  # transporte /scrape compartilhado (Issue #13)
 
 # Busca por TIPO de produto (queries amplas); o matcher do scanner filtra
@@ -402,7 +403,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
 
     fetcher = _make_fetcher(ml_cfg)
     all_listings: list[dict] = []
-    seen_ids: set[str] = set()
+    seen_ids: dict[str, dict] = {}
     empty = 0
     failed = 0  # buscas que não entregaram HTML (block ou transitório)
     try:
@@ -437,10 +438,11 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
             for r in results[:limit_per_query]:
                 mid = str(r.get("ml_id", ""))
                 if mid and mid in seen_ids:
+                    note_duplicate(seen_ids[mid], r)
                     continue
-                if mid:
-                    seen_ids.add(mid)
                 entry = dict(r)
+                if mid:
+                    seen_ids[mid] = entry
                 entry["id"] = f"ML-{label}-{kept + 1}"
                 entry["source"] = "mercadolivre"
                 entry["query"] = label

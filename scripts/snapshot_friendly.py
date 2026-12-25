@@ -46,20 +46,23 @@ def product_block(g: dict, rank: int) -> list[str]:
         br, us = snap._to_float(r.get("Preço BR (R$)")), snap._to_float(r.get("Preço US (R$)"))
         dif = us - br if br is not None and us is not None else None
         onde = f"{snap.src(r)} ({snap._cell(r.get('Vendedor') or '') or 'sem nome'})"
+        if r["_bucket"] == "real_opportunities" and snap.aviso(r):
+            onde += f" · {snap._cell(snap.aviso(r))}"
         out.append(
             f"| {onde} | {snap.fmt_brl(br)} | {snap.fmt_brl(dif)} | {snap.fmt_pct(r.get('_total'))} | "
             f"{snap.fmt_pct(snap.roi_aquisicao(br, us))} | {snap.links_cell(r, sold_mode=g['sold_mode'])} |")
-    if resto := g["n_ofertas"] - len(ofertas[:MAX_OFERTAS]):
+    if resto := len(g["ladder"]) - len(ofertas[:MAX_OFERTAS]):
         out += ["", f"_Mais {resto} oferta(s) na entrega completa (mais caras ou com outro status)._"]
     if g["suspect"]:
         out += ["", f"> Conferir antes: {snap._cell(snap.group_risco(g))}"]
     return out + [""]
 
 
-def render(groups: list[dict], meta: dict, scan_name: str, stamp: str) -> str:
+def render(groups: list[dict], meta: dict, scan_name: str, stamp: str, rows: list[dict] | None = None) -> str:
     by = {b: [g for g in groups if g["bucket"] == b]
-          for b in ("real_opportunities", "review_required", "rejected")}
-    greens, yellows, reds = by.values()
+          for b in ("real_opportunities", "rejected")}
+    greens, reds = by.values()
+    conferir = [r for r in rows or [] if r["_bucket"] == "review_required"]
     out = [f"# Scan de selados em linguagem simples ({stamp})", "", f"Scan lido: `{scan_name}`", ""]
     gaps = snap.coverage_gaps(meta)
     if gaps:
@@ -70,17 +73,16 @@ def render(groups: list[dict], meta: dict, scan_name: str, stamp: str) -> str:
         out += ["⚠️ **A cotação do dia não abriu**: foi usado o dólar fixo do config. "
                 "Confira o câmbio antes de confiar nas margens.", ""]
     out += [f"- 🟢 **{len(greens)}** produto(s) passaram no corte de 30%",
-            f"- 🟡 **{len(yellows)}** produto(s) precisam de conferência manual",
+            f"- 🟡 **{len(conferir)}** anúncio(s) a conferir, fora do cálculo",
             f"- 🔴 **{len(reds)}** produto(s) reprovados", "",
             "O scanner só mostra números e links. A decisão de comprar é sua.", ""]
-    for titulo, itens, vazio in (
-            ("🟢 Passaram no corte", greens, "Nenhum produto passou no corte neste scan."),
-            ("🟡 Para conferir", yellows, "Nenhum produto para conferir.")):
-        out += [f"## {titulo}", ""]
-        if not itens:
-            out += [f"_{vazio}_", ""]
-        for i, g in enumerate(itens, start=1):
-            out += product_block(g, i)
+    out += ["## 🟢 Passaram no corte", ""]
+    if not greens:
+        out += ["_Nenhum produto passou no corte neste scan._", ""]
+    for i, g in enumerate(greens, start=1):
+        out += product_block(g, i)
+    sold = (meta.get("classification_reference") or "").strip().lower() == "ebay_sold"
+    out += snap.notice_lines(rows or [], sold) + snap.doubt_lines(rows or [], sold)
     out += ["## 🔴 Reprovados", ""]
     if reds:
         out += ["| Produto | Ofertas | Menor preço | Margem venda % |", "|---|---:|---:|---:|"]
@@ -96,8 +98,8 @@ def render(groups: list[dict], meta: dict, scan_name: str, stamp: str) -> str:
             "- **ROI aquisição %**: o mesmo lucro dividido pelo que você pagou. Compra 70, venda 100: "
             "ROI 42,9%. Só informativo.",
             "- As duas são brutas: sem frete, taxa, IOF nem lote.",
-            "- **🟡**: o anúncio serve para mais de um produto, há poucas vendas nos EUA, a "
-            "referência está velha, ou o título não diz que é em inglês.", ""]
+            "- **🟡 A conferir**: há dúvida (produto, versão, idioma, quantidade ou um dos preços). Sem margem e fora "
+            "da conta até você conferir.", ""]
     return "\n".join(out)
 
 
@@ -120,7 +122,7 @@ def main() -> None:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
     snap.OUT_DIR.mkdir(exist_ok=True)
     out = snap.OUT_DIR / f"scan-{profile['file_infix']}{stamp}-friendly.md"
-    out.write_text(render(snap.group_products(rows, sold_mode=sold), meta, scan_dir.name, stamp),
+    out.write_text(render(snap.group_products(rows, sold_mode=sold), meta, scan_dir.name, stamp, rows),
                    encoding="utf-8")
     print(f"Snapshot de leitura fácil escrito em {out}")
 

@@ -61,7 +61,7 @@ def test_orchestrator_onepiece_mock_end_to_end(tmp_path, monkeypatch):
     # (classification_source: tcg, reverte 2026-08-15); o ebay_reference vira
     # referência de VENDA secundária/informativa (colunas + link [eBay]).
     (tmp_path / "data" / "us_reference_onepiece.json").write_text(
-        json.dumps({"captured_at": today,
+        json.dumps({"captured_at": today, "reference": "TCGPlayer marketPrice via tcgcsv.com",
                     "prices": {"op16-booster-box-en": 200.0,
                                "op16-booster-box-case-en": 1200.0}}),
         encoding="utf-8")

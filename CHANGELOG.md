@@ -3,6 +3,104 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-24 — palavra que sobra no título
+
+- Palavra que o título tem e o produto não (`palavra_que_sobra.py`): na compra vai a conferir; na venda e no anúncio de
+  referência sai da mediana. Quantidade, lote, personagem da lata, promo e carta avulsa com o nome da coleção entram aí.
+- Palavra de tipo, recipiente ou série só é neutra quando é do próprio SKU (nome, termos e sinônimo do tipo dele);
+  "PT" e "PT-BR" nunca são neutros, "BR"/"Brasil" só como local de envio.
+- Produto comum mais caro que outra versão dele no cadastro (sleeved, personagem) vai a conferir.
+- Com 1 ou 2 vendas o produto sai "sem referência: só N venda(s)": sem preço, margem, ROI e lucro, em "A conferir".
+- Lote com quantidade escrita fica fora do preço de referência (venda e anúncio ativo); "36 Packs" só é neutro quando
+  bate com o `pack_count` do cadastro (2 ou mais).
+- Neutros: texto de vendedor e de frete, o número da coleção do próprio SKU, "pré-venda", "single"/"loose" em pacote
+  avulso, "factory shrink"/"shrink wrapped" e "exclusive" em SKU Pokemon Center.
+
+## 2026-12-24 — venda descolada, jogo sem fonte de vendas e avisos à vista
+
+- Venda descolada do TCGplayer vai a conferir mesmo passando no corte contra o TCG.
+- Comparação com o TCG pulada deixa aviso na linha. One Piece só aprova contra o preço de mercado, com aviso e total
+  separado. Coluna nova `Aviso` no CSV e no XLSX; o markdown traz os avisos e os dois totais.
+- A aba "A conferir" do XLSX de entrega ganha motivo e links. Data no título não vira número de carta. `%%` é
+  neutralizado. Leituras diferentes vão a conferir mesmo com a primeira rejeitada.
+- Venda de outra edição (1st Edition, Unlimited, Shadowless, Pokemon Center, Exclusive) fica fora da mediana;
+  "#2.2" não some: anúncio vai a conferir e venda fica fora.
+
+Erros conhecidos (P3): a contagem por fonte usa `bucket`, não `output_bucket` (margem anômala e divergente contam
+como RED); `lib/readings.py` compara só título e preço, anúncio OLX sem id não é comparado e leitura além de
+`limit_per_query` também não; "Frete Gratis Exclusivo" e "Mini brinde" vão a conferir.
+
+## 2026-12-24 — na dúvida, a oferta sai do cálculo de arbitragem
+
+- Linha em dúvida fica sem margem, ROI e lucro e sai de aprovados, posições, totais, painel e análise. Vai para a
+  lista "A conferir" (seção no markdown, aba própria nas planilhas), com contagem por motivo. O CSV traz a linha com o
+  status, sem margem, e a coluna nova `Motivo da conferência`.
+- A primeira tabela passa a ser só GREEN. A aba `Review Required` vira `A conferir`.
+- Régua não é dúvida: abaixo do corte continua RED, com margem, sem posição no ranking. Ofertas, unidades e mediana de
+  um produto contam só as ofertas do mesmo status.
+- A análise (`analyze_sealed.py`) só rotula produto que passou no corte. O console não lista mais os "quase".
+- Preço apoiado numa venda só é dúvida; de 2 a 4 vendas é régua (RED com a margem, motivo `poucas_vendas`),
+  no lugar do antigo "conferir".
+- Palavra sozinha que muda o que se vende (kit, combo, par, avulso, display fora de caixa de boosters, reserva,
+  edição, Pokemon Center, Costco etc.) vai para "A conferir". "promo" e "troca" não.
+- O mesmo anúncio com título ou preço diferente em duas buscas vai para "A conferir".
+
+## 2026-12-24 — regressões da correção de preço e texto do vendedor
+
+- **Quantidade no título: só uma forma de lote divide o preço.** Formas aceitas: número no começo do título junto do
+  produto ("2 Surging Sparks Booster Boxes"), "2x", "x2", "x 10 Packs", "lot of", "set of", "lote de". Outro número ao
+  lado de caixa, ETB, bundle ou pacote deixa a venda fora da mediana ("Booster Box - 2 Boxes", "only 2 boxes",
+  "Series 8 Booster Boxes", "1/2 Booster Box"). Estoque ("3 boxes in stock"), limite por cliente ("Max 2 Boxes Per
+  Customer") e brinde não são quantidade: valem uma unidade. A regra é a mesma do ptbr-sealed-scanner.
+- **Quantidade depois de vírgula.** "Journey Together,24 Sleeved Boosters" volta a ser lote.
+- **Só a carta.** "Jumbo Card \*\*ONLY\*\*" e "Jumbo Card Only English" saem da caixa lacrada na compra, na
+  venda e no anúncio ativo. "with Jumbo Card - Only at Target" continua sendo a caixa.
+- **Two Legends.** O nome da coleção de One Piece não é mais lido como quantidade dois.
+- **Lote.** "2x24 Sleeved Boosters", "24 Sleeved Booster Pack" e "24 Sleeved Booster Packs - Complete Art Collection"
+  não valem mais por 1 pacote: na compra saem "conferir", sem preço.
+- **"Only" em propaganda.** "Booster Box - the only way to get these promo cards" sai "conferir" na compra, em vez de ser
+  descartada como carta. Na venda e no anúncio ativo continua fora da referência.
+- **Planilha.** Título ou vendedor que começa com "=" é gravado como texto, nunca como fórmula. No CSV,
+  texto que começa com "=", "+", "-" ou "@" ganha um apóstrofo na frente.
+
+## 2026-12-23 — quatro erros de preço
+
+- **Caixa de pacotes contada como um pacote.** "24 Sleeved Boosters" agora é lote, como
+  "24 Sleeved Booster Packs" já era, e não entra no preço de venda de 1 pacote.
+- **Só a carta da caixa.** "Mega Latias ex Box Jumbo Card Only" não casa mais com a caixa
+  lacrada: sai RED `nao_e_selado`.
+- **Referência descolada em YELLOW.** Venda acima de 1,5x o TCGplayer agora também avisa na
+  linha YELLOW. Ela continua YELLOW, e o risco diz que a margem pode ser miragem.
+- **Lote em referência antiga.** Arquivo de vendas gerado antes de 2026-12-22 contava lote como
+  venda avulsa e podia fechar as 5 vendas do verde. Agora o lote é descontado; se faltar, sai
+  YELLOW.
+
+Ajustes depois da revisão:
+
+- **Vários pacotes no anúncio de compra.** Quando o produto é de 1 pacote e o título fala em
+  vários, a linha sai YELLOW ("conferir"), sem preço de referência nem margem. Parcelas
+  ("10x sem juros") e estoque ("24 pacotes disponíveis") não contam.
+- **Contagem nas vendas.** "24 Sleeved Boosters Blister" e "Booster Pack 24 Boosters" são lote.
+  "OP-10 Booster Packs" não é: 10 é o número da coleção.
+- **Só a carta.** "Only the Jumbo Card from..." também sai RED. "With Jumbo Card - Only 1 Left"
+  fala de estoque e continua sendo a caixa.
+- **Avisos.** O aviso de referência descolada não some mais quando outra regra rebaixa a linha, e
+  diz "anúncio ativo" quando a referência não é uma venda. A entrega mostra primeiro o aviso da
+  oferta de referência e mantém os demais avisos diferentes do grupo.
+
+Segunda revisão:
+
+- **Uma regra só para lote.** Venda, anúncio ativo e compra leem a quantidade do mesmo jeito, com o
+  número antes ou depois do nome, com hífen ou entre parênteses. "2x ... 24 Sleeved Boosters" é lote
+  sem quantidade conhecida, não 2 unidades. Parcela ("em até 6x"), estoque ("2 left") e código de
+  coleção ("SV-09") não contam.
+- **Uma regra só para "só a carta".** Compra, venda e anúncio ativo recusam "Only Jumbo Card",
+  "Promo Card Only" e variações. "Only 1 Box Left" e "English Only" continuam sendo a caixa.
+- **Entrega.** O item sem preço também aparece no formato antigo, e a planilha ganhou a coluna
+  "Risco", que explica por que conferir.
+- **Aviso de referência descolada.** Só fala em "pedida órfã" quando a referência é um anúncio
+  ativo, nunca quando é uma venda.
+
 ## 2026-12-22 — travas de título e alarme de lançamento novo
 
 **Travas de título.** Meia caixa, relacrado/reembalado e réplica não casam mais com o produto

@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 from lib.errors import SourceBlockedError, coverage_gaps
+from lib.readings import note_duplicate
 from lib.firecrawl import FIRECRAWL_V1, extract_raw_html, post_scrape  # transporte /scrape compartilhado (Issue #13)
 
 BASE = "https://www.amazon.com.br/s?k="
@@ -246,7 +247,7 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
     ) if fallback_browser else None
 
     all_listings: list[dict] = []
-    seen_asins: set[str] = set()
+    seen_asins: dict[str, dict] = {}
     fails = 0       # SKUs onde TODAS as rotas falharam (sinal de bloqueio real)
     br_used = 0     # quantos SKUs caíram no browser ($0)
     br_recovered = 0
@@ -292,10 +293,11 @@ def fetch_listings(config: dict, registry: list[dict]) -> list[dict]:
                 for r in results[:limit_per_sku]:
                     asin = r.get("asin") or ""
                     if asin and asin in seen_asins:
+                        note_duplicate(seen_asins[asin], r)
                         continue
-                    if asin:
-                        seen_asins.add(asin)
                     entry = dict(r)
+                    if asin:
+                        seen_asins[asin] = entry
                     entry["id"] = f"AMZ-{sku['id']}-{kept + 1}"
                     entry["source"] = "amazon"
                     all_listings.append(entry)

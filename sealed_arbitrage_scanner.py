@@ -46,9 +46,12 @@ import json
 import re
 import sys
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+from palavra_que_sobra import leftover
 
 try:
     import yaml
@@ -129,7 +132,8 @@ NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines",
 # Prova de que o anúncio é da edição em inglês (scope.confirm_english_sources).
 _ENGLISH_RE = re.compile(r"\b(?:ingles|inglesa|english|ing|eng|en)\b")
 # Padrão de numeração de carta avulsa, ex.: "238/191".
-CARD_NUMBER_RE = re.compile(r"\b\d{1,3}\s*/\s*\d{1,3}\b")
+CARD_NUMBER_RE = re.compile(r"(?<![\d/])\d{1,3}\s*/\s*\d{1,3}\b(?!\s*/\s*\d)")   # "08/11/2024" é data
+VARIATION_RE = re.compile(r"#\s?\d+\.\d")   # "#2.2" é um identificador inteiro: os leitores de quantidade o pulam
 
 
 # --------------------------------------------------------------------------
@@ -166,19 +170,82 @@ _SINGLE_CARD_TOKENS = (
 )
 # "SVP <n>" = Scarlet & Violet Promo: numeração de carta promo avulsa, nunca selado.
 _PROMO_SINGLE_RE = re.compile(r"\bsvp\s*\d+\b")
+# Só a carta que veio na caixa ("Mega Latias ex Box Jumbo Card Only"): casava a caixa lacrada.
+# UMA regra para compra, venda e anúncio ativo. Primeiro saem do título os "only" que falam de
+# idioma, negação, estoque ou preço; o "only" que sobrar encostado na carta é carta avulsa.
+_ONLY = r"(?:only|just|so|somente|apenas)"
+_EXTRA_CARD = r"(?:jumbos?|promos?|oversized?|giant)"
+_ANY_CARD = rf"(?:{_EXTRA_CARD}|cards?|cartas?)"
+_OTHER_ONLY_RE = re.compile(
+    r"\b(?:english|eng|en|ingles)(?: (?:cards|version|language|edition))? ?\W? ?only\b"
+    rf"|(?P<depois>\b(?:only|just|so|somente|apenas)[ *]+(?:in |em )?(?:english|ingles)\b(?! {_ANY_CARD}\b)"
+    r"|\bonly (?:(?:available|sold) (?:at|in|from)|at)\b)"
+    rf"|\b(?:not|nao|nao e) {_ONLY}\b"
+    rf"|\b{_ONLY} (?:us|r)?\$ ?\d[\d.,]*")
+_STOCK_LEFT = r"(?:left|remaining|available|in stock|more|per|restantes?|disponive(?:l|is)|em estoque)"
+_STOCK_NOUN = (r"(?:(?:factory|sealed|new|ex|booster) ){0,3}(?:box(?:es)?|etbs?|tins?|packs?|blisters?|bundles?"
+               r"|units?|items?|pcs?|pieces?|cop(?:y|ies)|sets?|caixas?|unidades?)")
+_ONLY_STOCK_RE = re.compile(
+    rf"\b{_ONLY} (?:\d{{1,3}}|one|two|three|a few|few|uma?) (?:(?P<noun>{_STOCK_NOUN})\b(?: {_STOCK_LEFT}\b)?|{_STOCK_LEFT}\b)")
+_BRINGS_CARD_RE = re.compile(r"\b(?:with|com|includes?|including|inclui)\b|\b[wc]/|\+")
+# Entre o "only" e a carta cabe o nome dela ("Only the Mega Latias Jumbo Card"), nunca outro produto.
+_CARD_NAME = (r"(?:(?!(?:box|etb|elite|tin|bundle|blister|pack|booster|collection|with|w|at|in|on|for|from|has|"
+              r"left|available|released|arrived)\b)\w+[ -]){0,4}?")
+_ONLY_CARD_RE = re.compile(
+    rf"\b{_ANY_CARD}\W*(?:only|somente|apenas)\b"
+    rf"|(?<!with )(?<!includes )(?<!com )\b{_ONLY}[ *:-]+(?:{_CARD_NAME}(?:{_EXTRA_CARD}|card|carta)"
+    rf"|(?:(?:the|as|os) {_CARD_NAME})?(?:cards|cartas))\b")   # "Only English Cards" é idioma
+
+
+def plain_lower(title: str) -> str:
+    """Minúsculas, sem acento e com espaço simples; a pontuação fica (ao contrário de normalize)."""
+    low = unicodedata.normalize("NFKD", (title or "").lower())
+    return " ".join("".join(c for c in low if not unicodedata.combining(c)).split())
+
+
+def drop_stock(title: str) -> str:
+    """Tira o aviso de estoque ("Only 1 Box Left"). "Jumbo Card Only 1 Left", sem separador
+    nem "with", é ambíguo: fica, e conta como carta."""
+    low = plain_lower(title)
+    brings = _BRINGS_CARD_RE.search(low)
+    return _ONLY_STOCK_RE.sub(
+        lambda m: m.group(0) if not (brings or m["noun"])
+        and re.search(rf"\b{_ANY_CARD} ?$", low[:m.start()]) else " , ", low)
+
+
+def only_the_card(title: str) -> bool:
+    """O anúncio vende só a carta que veio na caixa."""
+    low = drop_stock(title)
+    brings = _BRINGS_CARD_RE.search(low)
+    # "Jumbo Card Only English/at Target", sem separador nem "with", é ambíguo: conta como carta.
+    low = _OTHER_ONLY_RE.sub(
+        lambda m: m.group(0) if m["depois"] and not brings
+        and re.search(rf"\b{_ANY_CARD}[ *]*$", low[:m.start()]) else " , ", low)
+    return bool(_ONLY_CARD_RE.search(" ".join(low.split())))
+
+
+# Frase de propaganda ou de idioma com "only" perto de carta: pode ser a caixa lacrada.
+_AD_ONLY_RE = re.compile(
+    r"\bonly (?:way|chance|place|time)\b|\b(?:only|just) (?:the )?best\b(?: cards?\b)?"
+    r"|\b(?:so|somente|apenas) cartas (?=(?:em )?ingles)")
+
+
+def only_in_ad(title: str) -> bool:
+    """O "only" que faria do anúncio só a carta está apenas na propaganda: na compra, conferir."""
+    return only_the_card(title) and not only_the_card(_AD_ONLY_RE.sub(" , ", plain_lower(title)))
 
 
 def looks_like_single_card(title: str) -> bool:
     """True se o título tem sinal forte de carta avulsa (single), fora do escopo.
 
     Cobre: 'single card' (EN), 'carta avulsa/única' (PT), código de promo
-    'SVP 173', e numeração de carta 'NNN/NNN' (CARD_NUMBER_RE). Viés conservador
+    'SVP 173', só a carta da caixa ('Jumbo Card Only') e numeração 'NNN/NNN' (CARD_NUMBER_RE). Viés conservador
     de scanner de COMPRA: na dúvida, rejeitar (falso-negativo = perde 1 deal;
     falso-positivo = deal fantasma que custa tempo/risco ao operador)."""
     norm = normalize(title)
     if any(tok in norm for tok in _SINGLE_CARD_TOKENS):
         return True
-    if _PROMO_SINGLE_RE.search(norm):
+    if _PROMO_SINGLE_RE.search(norm) or (only_the_card(title) and not only_in_ad(title)):
         return True
     if CARD_NUMBER_RE.search(title):  # 'NNN/NNN' — a barra some na normalização
         return True
@@ -278,7 +345,10 @@ _NEGATED_RE = re.compile(
 _FAKE_RE = re.compile(rf"\b(?:{_FAKE}|nao (?:e |eh )?(?:original|oficial|licenciad\w*))\b")
 _HALF_RE = re.compile(
     r"\b(?:meia|meio|half|metade)(?: (?:de|da|do|uma?|booster|elite trainer))* (?:caixa|box|display|case|etb)\b")
-_HALF_SYMBOL_RE = re.compile(r"(?:½|\b1/2)\s*(?:caixa|box|booster box|display)\b")
+# Fração ou "half" em qualquer ponto do título; de preço ou frete ("1/2 off") não é parte da caixa.
+_HALF_SYMBOL_RE = re.compile(
+    r"(?:½|¼|(?<![\d/.,])(?:1\s*/\s*[234]|0[.,]5)(?![\d/])|\b(?:half|quarter[\s-]+box)\b|\bmeia\b(?![\s-]*(?:noite|lua)\b))"
+    r"(?![\s-]*(?:price|off|shipping|dias|days|cm)\b)")
 _DEFECT_RE = re.compile(rf"\b(?:{_DEFECT})\b")
 # "pré-venda" ≠ "pré-lançamento": Kit de Pré-Lançamento é produto (Build & Battle).
 _PRESALE_RE = re.compile(r"\b(?:pre ?vendas?|pre ?sale|pre ?orders?|(?:pre|sob) ?encomendas?|reserva antecipada)\b")
@@ -289,6 +359,39 @@ _LOT_RE = re.compile(
     r"(?! (?:disponiveis|em estoque))")
 _BOOSTER_COUNT_RE = re.compile(r"\b(\d+) (?:boosters|packs|pacotes|pacotinhos|envelopes)\b")   # plural: "Vol. 2 Booster Box"
 _MIN_PACKS_IN_BOX = 24   # One Piece; Pokémon tem 36
+# Números que não são quantidade do anúncio: parcela, estoque, código de coleção e os sets 151 e Two Legends.
+# "SV 24 Sleeved Boosters" (código solto, seguido de plural) continua sendo contagem.
+PACK_ADJECTIVES = (r"(?:(?:mini|sleeved|factory|sealed|new|english|unopened|individual|loose|pokemon|tcg|booster)"
+                   r"[\s-]+){0,5}")
+_NOT_QUANTITY_RE = re.compile(
+    r"\b\d{1,2}\s*x\s*(?:(?:de\s+)?(?:r\$|\d+,\d\d\b)|de\s+\d|s/|(?:sem|com)\s+juros|no\s+cartao)"
+    r"|\b(?:em|ate|parcel\w*)\s+(?:(?:em|ate)\s+)*\d{1,2}\s*x\b(?!\s*(?:sleeved|booster|pack|blister|pacote))"
+    r"|\b\d+\s+(?:\w+\s+)?(?:disponive(?:l|is)|em estoque|left|remaining)\b|\b\d+\s+(?:available|in stock)\b"
+    r"|\b(?:op|eb|prb|st|sv|me)(?:-?\d{1,2}|\s+\d{1,2}(?![\s-]+" + PACK_ADJECTIVES +
+    r"(?:packs|boosters|boxes|etbs|tins|blisters|bundles|decks)\b))(?:\.\d)?\b|\b151\b|\btwo legends\b"
+    r"|\b(?:art|complete|full|my) collection\b")      # fala da coleção, não do produto "Premium Collection"
+
+
+def quantity_text(title: str) -> str:
+    """Título pronto para ler quantidade. O mesmo para a venda (detect_lot) e para a compra."""
+    return _NOT_QUANTITY_RE.sub(" ", plain_lower(title))
+
+
+_PACK_UNITS_RE = re.compile(
+    r"\b(\d+) (?:sleeved )?(?:boosters|packs|pacotes|pacotinhos|envelopes|blisters|unidades|unid)\b")
+
+
+def several_packs_for_one(title: str, sku) -> bool:
+    """O SKU é de 1 pacote e o título fala em vários: a referência de 1 não serve.
+    Usa a mesma detecção de lote das vendas, mais as contagens em português."""
+    ptype = (sku.product_type or "").strip().lower()
+    if not (ptype.endswith("booster pack") or ptype == "vintage pack"
+            or (ptype == "blister" and sku.pack_count == 1)):
+        return False
+    from lib.sold_importers import detect_lot, drop_neutral, pack_counts   # tardio: sold_importers importa este módulo
+    clean = quantity_text(drop_neutral(title))
+    return (detect_lot(title)[0] or any(n > 1 for _, n in pack_counts(clean))
+            or any(int(m.group(1)) > 1 for m in _PACK_UNITS_RE.finditer(normalize(clean))))
 
 
 def fake_or_partial(title: str) -> tuple[str, str] | None:
@@ -301,6 +404,117 @@ def fake_or_partial(title: str) -> tuple[str, str] | None:
     return None
 
 
+# Palavra sozinha que muda o que se vende (quantidade, condição, idioma, edição ou disponibilidade) sem as
+# travas de cima saberem como (24/12/2026). Cede quando faz parte do próprio produto.
+_LONE_TERM_RE = re.compile(
+    r"\b(?:em pt|deutsch|seminovo|custom|personalizad[oa]|encomenda|reserva|kit|combo|par|meio|fracao|sem pacotes|"
+    r"1 pacote|avulso|avulsa|mini|display|sorteio|rifa|aluguel|1a edicao|1st edition|shadowless|pokemon center|"
+    r"costco|sam ?s club|sams club|exclusiv[oa])\b")
+
+
+def lone_term(norm: str, sku) -> str | None:
+    own = normalize(" ".join(map(str, [sku.name, sku.product_type, *sku.set_terms, *sku.type_terms,
+                                       *sku.requires_terms])))
+    if "booster box" in (sku.product_type or "").lower():
+        own += " display"                                   # caixa de boosters = "display"
+    if "build battle" in normalize(sku.product_type or ""):
+        own += " kit"                                       # "Kit Pré-Lançamento" é o nome na Liga
+    return next((t for t in _LONE_TERM_RE.findall(norm) if not contains_term(own, t)), None)
+
+
+# Palavra que sobra no anúncio (`palavra_que_sobra.py`): o que o anúncio diz e o nome do produto não. Aqui ficam só os
+# NEUTROS; decide a compra (a conferir) e a venda ou o anúncio de referência (fora da mediana), por `extra_words`.
+# Texto de vendedor e de frete. Palavra de TIPO, recipiente ou SÉRIE não entra: só é neutra quando é do próprio SKU.
+_NEUTRAL_SELLER = (
+    "selado selada lacrado lacrada sealed factory new novo nova nwt mint brand original oficial official authentic genuine "
+    "ship ships shipping shiping shipped tracked free frete gratis fast ready in hand usa us r w reais stock estoque pronta "
+    "entrega envio imediato tcg pokemon onepiece one piece game card cards trading english ingles ing en eng "
+    "and with com para por de do da e the of colecionavel edicao vol volume unidade un 1 jogo estampas ilustradas cartas")
+# Tradução ou sinônimo do tipo DAQUELE SKU (o nome, o product_type e os termos dele já são neutros).
+_TYPE_SYNONYMS = {
+    "booster box": "booster boosters box caixa display",
+    "extra booster box": "booster boosters box caixa display",
+    "booster pack": "booster pack pacote",
+    "extra booster pack": "booster pack pacote",
+    "sleeved booster pack": "booster pack pacote",
+    "vintage pack": "booster pack pacote",
+    "booster bundle": "booster boosters",
+    "elite trainer box": "elite trainer box etb caixa treinador avancado",
+    "blister": "blister booster boosters pack packs pacote pacotes",
+    "build battle box": "build battle box caixa kit pre lancamento prerelease",
+    "mini tin": "lata",
+    "mini tin display": "lata display",
+    "tin": "lata",
+}
+_SERIES_WORDS = {
+    "SVI PAL OBF MEW PAR PAF TEF TWM SFA SCR SSP PRE JTG DRI BLK WHT": "sv scarlet violet escarlate violeta",
+    "SWSH8 SWSH10 SWSH12": "swsh sword shield espada escudo",
+    "MEG PHF AH ASC PO CR PB": "me mega evolution evolucao megaevolucao megaevolucoes",
+}
+# "br"/"brasil" só como local de envio; "versão" só junto do idioma inglês. PT e PT-BR são idioma: nunca saem.
+_SHIPPED_FROM_RE = re.compile(
+    r"(?i)\b(?:envio|enviado|ships?|shipping|frete|entrega)(?:\W+(?:do|de|para|pra|from|to|todo|o))*\W+(?:brasil|brazil|br)\b")
+_TERMS_OF_SALE_RE = re.compile(                 # parcela e estoque; vale sobre o texto de drop_neutral
+    r"\b(?:\d{1,2} ?x )?(?:sem|com) juros\b|\bno cartao\b|\b\d+ (?:unidades?|un) (?:disponive(?:l|is)|em estoque)\b")
+_ENGLISH_VERSION_RE = re.compile(r"(?i)\b(?:english version|vers[aã]o (?:em )?ingl[eê]s)\b")
+
+
+def type_and_series_words(name: str, product_type: str, set_code: str) -> str:
+    ptype = normalize(product_type)
+    words = [_TYPE_SYNONYMS.get(ptype, "")]
+    if "collection" in ptype:
+        words.append("collection colecao")
+    if "collection" in ptype or "box" in ptype.split():     # "Caixa Coleção Pôster", "Caixa Illustration Box"
+        words.append("box caixa")
+    if ptype == "blister":
+        words += [word for count, word in (("2-pack", "duplo"), ("3-pack", "triplo")) if count in name.lower()]
+    words += [series for codes, series in _SERIES_WORDS.items() if set_code in codes.split()]
+    return " ".join(words)
+
+
+# Número da coleção: neutro só quando é o do set do próprio SKU e vem junto do nome da série.
+_SET_NUMBER = {"SVI": "1", "PAL": "2", "OBF": "3", "MEW": "3.5", "PAR": "4", "PAF": "4.5", "TEF": "5", "TWM": "6",
+               "SFA": "6.5", "SCR": "7", "SSP": "8", "PRE": "8.5", "JTG": "9", "DRI": "10", "BLK": "10.5", "WHT": "10.5",
+               "MEG": "1", "PHF": "2", "AH": "2.5", "ASC": "2.5", "PO": "3", "CR": "4", "PB": "5", "SWSH8": "8",
+               "SWSH10": "10", "SWSH12": "12"}
+_SERIES = (r"(?:sv|swsh|me|escarlate e violeta|scarlet (?:&|and) violet|megaevolu\w+|mega evolution|"
+           r"espada e escudo|sword (?:&|and) shield)")
+_SAID_ANYWAY_RE = re.compile(                      # "no shrink" continua dúvida
+    r"(?i)(?<!no )(?<!not )(?<!sem )\b(?:(?:factory[ -])?shrink[ -]?wrap(?:ped)?|factory[ -]shrink)\b")
+_ONE_PACK_RE = re.compile(r"(?i)\b(?:single|loose)\b(?=(?:\W+\w+){0,2}?\W+(?:pack|pacote)\b)")   # só em SKU de pacote avulso
+_SERIES_CODE_RE = re.compile(r"(?i)\b(?:sv|swsh|me)-?0?(\d{1,2}(?:\.\d)?)\b")   # "SV10": drop_neutral o apaga
+
+
+def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "", pack_count: int = 0) -> list[str]:
+    """Palavras que só o anúncio tem: versão, personagem, quantidade, estado ou origem que o produto não diz."""
+    from lib.sold_importers import detect_lot, drop_neutral, leftover_quantity   # tardio: sold_importers importa este módulo
+    text = _ENGLISH_VERSION_RE.sub(" ", _SHIPPED_FROM_RE.sub(" ", _SAID_ANYWAY_RE.sub(" ", title)))
+    if re.search(r"(?i)\bbooster pack\b", name):
+        text = _ONE_PACK_RE.sub(" ", text)
+    # "Promo Inside" é o conteúdo de fábrica de ETB e Build & Battle; promo com nome (o cadastro não registra qual vem) é dúvida
+    if str(next(iter(own_terms), "")) in ("Elite Trainer Box", "Build & Battle Box"):
+        text = re.sub(r"(?i)\bpromo(?: card)? inside\b", " ", text)
+    number = _SET_NUMBER.get(set_code)
+    other_sets = [m[0].lower() for m in _SERIES_CODE_RE.finditer(title) if m[1] != number]
+    if number:
+        text = re.sub(rf"(?i)\b{_SERIES}\s*[-–]?\s*0?{re.escape(number)}(?![.\d])(?!\s*(?:x\b|boosters|packs|pacotes|boxes|caixas))",
+                      " ", text)
+    if pack_count >= 2:       # "36 Packs" na caixa de 36 é o conteúdo; 1 no cadastro não é dado (há ETB com 1)
+        text = re.sub(rf"(?i)(?<![\d/])\b(?:x\s?)?{pack_count}(?:ct\b|\s*(?:x\s*)?(?:boosters|(?:(?:sleeved|booster)[\s-]+)?(?:packs|pacotes))\b)",
+                      " ", text)
+    # número solto de um apelido do set ("megaevolução 2.5") não vale: "(2)" é quantidade
+    terms = re.sub(r"(?<![\w-])\d+(?![\w-])", " ", " ".join(map(str, own_terms)))
+    own = " ".join([name, sku_id.replace("-", " "), terms])
+    if "pokemon center" in normalize(name):
+        own += " exclusive"                                 # mesmo apelido de _NAME_ALIASES
+    text = _TERMS_OF_SALE_RE.sub(" ", _NEGATED_RE.sub(" ", drop_neutral(text)))    # "sem amassados" não é defeito
+    product_type = str(next(iter(own_terms), ""))           # quem chama põe o product_type primeiro
+    found = leftover(text, name, f"{_NEUTRAL_SELLER} {own} {type_and_series_words(name, product_type, set_code)}")[0]
+    if "boxes" in found and not detect_lot(title)[0] and not leftover_quantity(quantity_text(text)):
+        found.remove("boxes")
+    return found + [c for c in other_sets if c not in found and not contains_term(normalize(own), c)]
+
+
 def title_doubt(title: str, sku) -> str | None:
     """Motivo para conferir o anúncio à mão antes de virar GREEN; None = título limpo.
 
@@ -309,19 +523,35 @@ def title_doubt(title: str, sku) -> str | None:
     ptype = (sku.product_type or "").lower()
     if _PRESALE_RE.search(norm):
         return "Título fala em pré-venda ou encomenda: o produto só chega depois, e o preço pode mudar até lá"
+    if only_in_ad(title):
+        return "Título usa \"only\"/\"apenas\" perto de carta: pode ser só a carta, e não a caixa lacrada"
     if _DEFECT_RE.search(norm):
         return "Título fala em caixa amassada ou com defeito: vale menos que a referência"
+    if VARIATION_RE.search(title):
+        return "Título traz uma variação numerada (\"#2.2\"): pode não ser o produto da referência"
     if not re.search(r"\b(?:case|display)\b", ptype):
         if _CASE_RE.search(norm):
             return "Título fala em case: pode ser só o protetor de acrílico, ou a caixa fechada com várias"
         # "Booster Bundle (x6 Packs)" descreve o conteúdo; num pacote avulso é lote.
-        units = norm if "pack" in ptype else re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", norm)
+        units = normalize(quantity_text(title))
+        if "pack" not in ptype:
+            units = re.sub(r"\bx?\d+ (?:boosters|packs|pacotes)\b", " ", units)
         if _LOT_RE.search(units):
             return "Título parece kit ou lote: o preço pode não ser de uma unidade inteira"
+        from lib.sold_importers import drop_neutral, leftover_quantity     # tardio: sold_importers importa este módulo
+        if "pack" not in ptype and leftover_quantity(quantity_text(drop_neutral(title))):
+            return "Título tem quantidade ou fração além de uma unidade: o preço pode não ser o de uma"
     if ptype.endswith("booster box"):
         count = _BOOSTER_COUNT_RE.search(norm)
         if count and int(count.group(1)) < _MIN_PACKS_IN_BOX:
             return f"Título fala em {count.group(1)} pacotes, menos que uma caixa inteira"
+    if term := lone_term(norm, sku):
+        return f"Título diz \"{term}\": pode não ser o mesmo produto, quantidade ou condição da referência"
+    side = ebay_side_terms(sku)
+    own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
+           sku.set_name, sku.set_code]
+    if extra := extra_words(title, sku.id, sku.name, own, sku.set_code, sku.pack_count):
+        return f"Título diz o que o produto não diz ({', '.join(extra)}): pode ser outra versão, quantidade ou produto"
     return None
 
 
@@ -454,6 +684,9 @@ class Sku:
     # Quantidade típica de compra em lote (packs ≥24, boxes/ETBs = 1). Metadado do
     # registry; NÃO entra na classificação (custos operacionais ficam fora do scanner).
     bulk_qty: int = 1
+    # Pacotes dentro do produto (registry); 0 = não informado.
+    pack_count: int = 0
+    set_code: str = ""
     # SKU "guarda-chuva de era": o set é o nome de uma ERA que prefixa títulos
     # dos sub-sets (ex.: "Mega Evolution" prefixa Perfect Order, Chaos Rising,
     # Ascended Heroes, Phantasmal Flames...). Quando um anúncio casa este SKU E
@@ -529,6 +762,86 @@ class ScanRow:
     tcg_ref_usd: float | None = None
     tcg_ref_brl: float | None = None
     tcg_margin_pct: float | None = None
+    readings_differ: bool = False     # o mesmo anúncio veio diferente em duas buscas
+    doubt_kind: str = ""              # motivo contado na lista "A conferir"; vazio = linha certa
+    notice: str = ""                  # aviso à vista (coluna "Aviso"): sai no CSV, no XLSX e no markdown
+
+
+# Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026). O status é decidido aqui; as saídas leem.
+def _para_conferir(row: "ScanRow", kind: str) -> None:
+    row.deal_confidence, row.bucket, row.doubt_kind = "YELLOW", "review_required", kind
+
+
+# Avisos à vista. Todo aviso novo entra em AVISOS: o teste exige que ele chegue às três saídas.
+NOTICE_NO_SALES = "sem checagem de vendas"
+NOTICE_NO_TCG = "sem comparação com o TCGplayer"
+AVISOS = (NOTICE_NO_SALES, NOTICE_NO_TCG)
+# Certa e com margem, mas fora das aprovadas (REGRA-A-CONFERIR, seções 2 e 3).
+FORA_SEM_DUVIDA = ("referencia_nao_e_mercado", "checagem_de_vendas_nao_rodou")
+
+
+def add_notice(row: "ScanRow", text: str) -> None:
+    if text not in row.notice:
+        row.notice = " · ".join(filter(None, (row.notice, text)))
+
+
+def _fora_das_aprovadas(row: "ScanRow", reason: str, risk: str) -> None:
+    row.deal_confidence, row.bucket, row.reject_reason = "RED", "rejected", reason
+    row.main_risk, row.recommended_action = risk, "Conferir o preço de venda à mão antes de comprar"
+
+
+def apply_sales_check(rows: list, ref_data: dict | None, config: dict) -> None:
+    """Fora do modo `ebay_sold` não há checagem de vendas. Jogo sem fonte de vendas (One Piece) só aprova contra
+    o preço de MERCADO do TCGplayer, com aviso; jogo que tem a fonte e não a rodou fica fora."""
+    src = classification_reference_source(config)
+    if src == "ebay_sold":
+        return
+    mercado = src == "tcg" and "marketPrice" in str((ref_data or {}).get("reference") or "")
+    sem_fonte = config.get("game") == "onepiece"
+    for row in rows:
+        if row.deal_confidence != "GREEN":
+            continue
+        if not sem_fonte:
+            _fora_das_aprovadas(row, "checagem_de_vendas_nao_rodou",
+                                "A checagem de vendas deste jogo não rodou (referência sem venda realizada)")
+        elif not mercado:
+            _fora_das_aprovadas(row, "referencia_nao_e_mercado",
+                                "Jogo sem fonte de vendas e a referência não é o preço de mercado do TCGplayer")
+        else:
+            add_notice(row, NOTICE_NO_SALES)
+
+
+def approval_totals(rows: list) -> list[tuple[str, int]]:
+    """Os dois totais separados das aprovadas."""
+    ok = [r for r in rows if output_bucket(r) == "real_opportunities"]
+    sem = sum(NOTICE_NO_SALES in r.notice for r in ok)
+    return [("Aprovadas com vendas conferidas", len(ok) - sem), ("Aprovadas sem checagem de vendas", sem)]
+
+
+def output_bucket(row: "ScanRow") -> str:
+    """Balde de saída: linha em dúvida vai para "A conferir" seja qual for a cor dela."""
+    return "review_required" if row.doubt_kind else row.bucket
+
+
+def _is_regua(row: "ScanRow") -> bool:
+    """Linha certa que só não alcançou o corte: régua não é dúvida, mas régua e dúvida é dúvida."""
+    return (row.bucket == "rejected" and row.reject_reason in ("margem_total_abaixo_do_minimo", "poucas_vendas", *FORA_SEM_DUVIDA)
+            and not row.doubt_kind)
+
+
+def blank_doubts(rows: list) -> None:
+    """Último passo do pipeline: linha a conferir fica com os dois preços, sem margem, ROI nem lucro."""
+    for row in rows:
+        if row.readings_differ and not row.doubt_kind:   # a 1ª leitura rejeitada não esconde a 2ª
+            _para_conferir(row, "leituras diferentes do mesmo anúncio")
+            row.main_risk = "O mesmo anúncio veio com título ou preço diferente em duas buscas"
+        if row.doubt_kind:
+            row.total_margin_pct = row.roi_pct = row.gross_profit_brl = None
+            row.ebay_margin_pct = row.tcg_margin_pct = None
+
+
+def count_doubts(rows: list) -> list[tuple[str, int]]:
+    return Counter(r.doubt_kind for r in rows if r.doubt_kind).most_common()
 
 
 # --------------------------------------------------------------------------
@@ -587,12 +900,14 @@ def build_registry(registry_data: dict) -> list[Sku]:
             name=entry.get("name", entry["id"]),
             product_type=entry.get("product_type", ""),
             set_name=entry.get("set", ""),
+            set_code=entry.get("set_code", ""),
             language=entry.get("language", ""),
             set_terms=match.get("set_terms", []),
             type_terms=match.get("type_terms", []),
             exclude_terms=match.get("exclude_terms", []),
             requires_terms=match.get("requires_terms", []),
             bulk_qty=int(entry.get("bulk_qty", 1)),
+            pack_count=int(entry.get("pack_count") or 0),
             era_umbrella=bool(entry.get("era_umbrella", False)),
             ebay_match=entry.get("ebay_match") or {},
             ebay_query=entry.get("ebay_query") or "",
@@ -726,6 +1041,22 @@ def _review_doubts(row: ScanRow, sku: Sku, config: dict) -> list[tuple[str, str]
     return doubts
 
 
+def cheaper_variants(sku: Sku, registry: list[Sku], us_reference: dict) -> list[str]:
+    """Outras versões do mesmo produto (mesmo set; o nome traz tudo o que este diz e mais) com referência MENOR:
+    o anúncio que não diz qual é pode ser a barata."""
+    def plain(s: Sku) -> str:
+        return re.sub(r"\((?:English|Portuguese)\)", "", s.name)
+    found = []
+    for other in registry:
+        price = us_reference.get(other.id)
+        if other.id == sku.id or other.set_name != sku.set_name or price is None or price >= us_reference[sku.id]:
+            continue
+        only_here, only_there = leftover(plain(sku), plain(other))
+        if only_there and not only_here:
+            found.append(plain(other).strip())
+    return found
+
+
 def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict) -> ScanRow:
     criteria = config["deal_criteria"]
     min_total = criteria["min_total_margin_pct"]
@@ -776,8 +1107,7 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.sku_name = " | ".join(c.name for c in candidates)
         row.product_type = candidates[0].product_type
         row.set_name = candidates[0].set_name
-        row.deal_confidence = "YELLOW"
-        row.bucket = "review_required"
+        _para_conferir(row, "mais de um produto possível")
         row.reject_reason = ""
         row.main_risk = (
             f"Anúncio casa com {len(candidates)} SKUs: {', '.join(row.match_candidates)}. "
@@ -825,6 +1155,17 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         row.recommended_action = "Ignorar"
         return row
 
+    # Vários pacotes num SKU de 1: sem sku_id, nenhuma referência de 1 pacote é aplicada
+    # adiante (nem eBay, nem TCG, nem histórico de preço).
+    if several_packs_for_one(row.title_br, sku):
+        row.sku_id = ""
+        row.match_confidence = "REVIEW"
+        _para_conferir(row, "quantidade em lote")
+        row.main_risk = ("Título fala em lote (vários pacotes) e a referência é de 1 pacote: "
+                         "preço por unidade e margem não calculados")
+        row.recommended_action = "Abrir o anúncio, conferir quantos pacotes vêm e calcular o preço por pacote"
+        return row
+
     us_usd = us_reference.get(sku.id)
     if us_usd is None:
         # Nunca inventar preço. (reject_reason fica estável nos dois modos de
@@ -867,15 +1208,15 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         # com motivo auditável, p/ o operador abrir e conferir o anúncio.
         row.deal_confidence = "RED"
         row.bucket = "rejected"
+        row.doubt_kind = "margem anômala"
         row.reject_reason = "margem_anomala"
         row.main_risk = (
-            f"Margem venda {total_m:.0%} (ROI {row.roi_pct:.0%}) alta demais p/ selado — provável produto/variante "
+            "Margem alta demais p/ selado — provável produto/variante "
             "trocada (ex.: acessório/fichário avulso casando SKU caro). Verifique antes de comprar."
         )
         row.recommended_action = "Abrir o anúncio e confirmar que é o produto selado correto"
     elif total_m >= min_total and (doubts := _review_doubts(row, sku, config)):
-        row.deal_confidence = "YELLOW"
-        row.bucket = "review_required"
+        _para_conferir(row, "título em dúvida" if title_doubt(row.title_br, sku) else "idioma não comprovado")
         row.main_risk = ". ".join(risk for risk, _ in doubts)
         row.recommended_action = " e ".join(action for _, action in doubts).capitalize()
     elif total_m >= min_total:
@@ -890,6 +1231,17 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         casas = 1 if round(total_m, 3) < min_total else 3   # 29,995% não aparece como "30,0%"
         row.main_risk = f"Margem venda {total_m:.{casas}%} abaixo do mínimo de {min_total:.0%}"
         row.recommended_action = "Ignorar"
+        # régua e dúvida é dúvida; e sem o preço do anúncio não há margem (nunca sai como zero)
+        if row.price_brl <= 0:
+            row.doubt_kind, row.main_risk = "preço do anúncio ilegível", "Preço do anúncio ilegível ou zerado"
+        elif doubts := _review_doubts(row, sku, config):
+            row.doubt_kind = "título em dúvida" if title_doubt(row.title_br, sku) else "idioma não comprovado"
+            row.main_risk = ". ".join(risk for risk, _ in doubts) + ". Abaixo do corte"
+    if not row.doubt_kind and (cheaper := cheaper_variants(sku, registry, us_reference)):
+        _para_conferir(row, "versão mais barata do mesmo produto")
+        row.reject_reason = ""
+        row.main_risk = f"Há versão mais barata do mesmo produto ({', '.join(cheaper)}) e o anúncio não diz qual é"
+        row.recommended_action = "Abrir o anúncio e conferir qual versão está à venda"
     return row
 
 
@@ -926,6 +1278,8 @@ CSV_COLUMNS = [
     ("main_risk", "Risco principal"),
     ("recommended_action", "Ação recomendada"),
     ("reject_reason", "Motivo de rejeição"),
+    ("doubt_kind", "Motivo da conferência"),
+    ("notice", "Aviso"),
 ]
 
 
@@ -965,12 +1319,25 @@ def write_csv(rows: list[ScanRow], path: Path, columns: list | None = None) -> N
         writer = csv.writer(fh)
         writer.writerow([label for _, label in columns])
         for row in rows:
-            writer.writerow([cell_value(row, key) for key, _ in columns])
+            writer.writerow([_csv_text(cell_value(row, key)) if key in ("title_br", "seller")
+                             else cell_value(row, key) for key, _ in columns])
+
+
+def _csv_text(value):
+    """Texto do vendedor que começa como fórmula ganha apóstrofo: o Excel o lê como texto."""
+    return "'" + value if str(value).startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
 # --------------------------------------------------------------------------
 # Saída — XLSX
 # --------------------------------------------------------------------------
+def no_formulas(wb) -> None:
+    """Título de anúncio que começa com "=" fica texto. O scanner não escreve fórmula nenhuma."""
+    for cell in (c for ws in wb for row in ws.iter_rows() for c in row):
+        if cell.data_type == "f":
+            cell.data_type = "s"
+
+
 def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> bool:
     try:
         from openpyxl import Workbook
@@ -1011,7 +1378,7 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         ws.freeze_panes = "A2"
 
     add_sheet("Real Opportunities", buckets["real_opportunities"])
-    add_sheet("Review Required", buckets["review_required"])
+    add_sheet("A conferir", buckets["review_required"])
     add_sheet("Rejected", buckets["rejected"])
 
     # Premissas — nunca esconder.
@@ -1029,6 +1396,7 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         ("Margem bruta mínima (GREEN)", f"{config['deal_criteria']['min_total_margin_pct']:.0%}"),
         ("Custos operacionais", "fora do scanner (operador calcula por fora)"),
         ("Margem líquida", "não calculada — só margem bruta"),
+        *approval_totals(buckets["real_opportunities"]),
     ]
     route_label = (config.get("route") or {}).get("label")
     if route_label:
@@ -1050,14 +1418,17 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         cell.fill = header_fill
     for label, key in (
         ("Real Opportunities", "real_opportunities"),
-        ("Review Required", "review_required"),
+        ("A conferir (fora do cálculo)", "review_required"),
         ("Rejected", "rejected"),
     ):
         ws.append([label, len(buckets[key])])
     ws.append(["TOTAL", sum(len(v) for v in buckets.values())])
+    for kind, n in count_doubts(buckets["review_required"]):
+        ws.append([f"A conferir: {kind}", n])
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 14
 
+    no_formulas(wb)
     wb.save(path)
     return True
 
@@ -1087,6 +1458,10 @@ def classification_reference_label(config: dict) -> str:
     if src == "ebay_sold":
         return "eBay US (venda realizada, mediana 90d)"
     return "eBay US (menor anúncio ativo)" if src == "ebay" else "TCGPlayer"
+
+
+# Menos vendas que isto = sem preço de referência (Diretor, 25/12). O corte é só aqui; pode subir (ex.: 5).
+MIN_SALES_FOR_PRICE = 3
 
 
 def load_classification_reference(config: dict, script_dir: Path) -> tuple[dict, dict]:
@@ -1143,8 +1518,13 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
             "usd": float(e["usd"]), "url": e.get("url") or "", "status": "ok",
             "ref_kind": REF_KIND_SOLD, "sold_n": int(e.get("n") or 0),
             "last_sold": e.get("last_sold") or "", "thin": bool(e.get("thin")),
-            "n_unit": e.get("n_unit"),
+            # Arquivo anterior a 2026-12-22 não tem n_unit: `n` inclui venda em lote.
+            "n_unit": (e["n_unit"] if e.get("n_unit") is not None
+                       else int(e.get("n") or 0) - int(e.get("from_lot_n") or 0)),
         }
+        # A entrada fica (link das vendas; não cai no anúncio ativo), só o preço sai.
+        if entries[sid]["n_unit"] < MIN_SALES_FOR_PRICE:
+            entries[sid]["usd"] = None
     if c.get("fallback_to_active_bin", True):
         for sid, b in (bin_data.get("entries") or {}).items():
             # anúncio ativo SEM url não serve de fallback: a entrega exige o link de referência
@@ -1163,7 +1543,7 @@ def load_sold_classification_reference(config: dict, script_dir: Path) -> tuple[
                                    int(c["min_sales_for_green"])),
         "_missing_sold": sold is None,
     }
-    prices = {sid: e["usd"] for sid, e in entries.items()}
+    prices = {sid: e["usd"] for sid, e in entries.items() if e["usd"]}
     return ref_data, prices
 
 
@@ -1190,6 +1570,18 @@ def reference_age_days(captured_at: str | None) -> int | None:
     return (datetime.now(timezone.utc) - dt).days
 
 
+def _downgrade_to_review(row: ScanRow, risk: str, action: str, kind: str) -> None:
+    """GREEN -> YELLOW com o motivo novo, sem apagar o aviso que uma guarda anterior anexou
+    depois de " | " (ex.: referência descolada do TCGplayer)."""
+    notes = row.main_risk.split(" | ")[1:]
+    if _is_regua(row):   # segue RED, mas a dúvida tira a margem
+        row.doubt_kind, row.main_risk, row.recommended_action = kind, risk, action
+        return
+    _para_conferir(row, kind)
+    row.main_risk = " | ".join([risk, *notes])
+    row.recommended_action = action
+
+
 def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int | None:
     """Freshness guard FP-safe: referência US velha pode inflar margem em GREEN
     falso (o modo de falha histórico dos tins). Acima de `max_reference_age_days`,
@@ -1209,22 +1601,22 @@ def apply_freshness_downgrade(rows: list, ref_data: dict, config: dict) -> int |
     ref_label = classification_reference_label(config)
     rebuild = reference_rebuild_hint(config)
     for row in rows:
-        if row.deal_confidence == "GREEN":
+        if row.deal_confidence == "GREEN" or _is_regua(row):
             # Rebaixa GREEN -> YELLOW (revisão) quando a referência está velha:
             # o sinal de margem pode estar desatualizado. Move p/ o bucket de
             # revisão (review_required) p/ o operador conferir o preço atual.
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = (
+            _downgrade_to_review(
+                row,
                 f"Referência US defasada ({ref_age}d) — margem pode estar desatualizada; "
-                f"confira o preço atual ({ref_label}) antes de comprar."
+                f"confira o preço atual ({ref_label}) antes de comprar.",
+                f"Refrescar referência ({rebuild}) e reconferir",
+                "referência velha",
             )
-            row.recommended_action = f"Refrescar referência ({rebuild}) e reconferir"
     return ref_age
 
 
-def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
-                                      config: dict) -> dict | None:
+def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, config: dict,
+                                      ref_data: dict | None = None) -> dict | None:
     """Guard de plausibilidade da referência de VENDA (modos ebay e ebay_sold; no
     ebay_sold, 2026-11-16, vale p/ a mediana de venda realizada).
 
@@ -1240,25 +1632,29 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
       - margem vs TCG < min_total  -> GREEN vira RED `ref_venda_descolada_tcg`
         (padrão margem_anomala: RED auditável, nunca YELLOW — invariante);
       - margem vs TCG >= min_total -> GREEN fica (o deal sobrevive mesmo pela
-        referência conservadora), com nota anexada ao main_risk.
+        referência conservadora), com nota anexada ao main_risk;
+      - YELLOW continua YELLOW (já é conferência manual), com o mesmo aviso
+        anexado ao main_risk: a margem mostrada pode ser miragem.
 
-    FP-safe: nunca cria deal, nunca toca YELLOW/RED nem linha sem match HIGH;
+    FP-safe: nunca cria deal, nunca muda a cor de YELLOW/RED nem toca linha sem match HIGH;
     SKU sem preço TCG fica intacto (contado em `sem_tcg` — nunca inventamos
     preço). Roda ANTES do apply_freshness_downgrade (que só toca GREEN, então
     o RED daqui prevalece). Muta `rows` in-place; retorna stats ou None se o
-    guard estiver inativo (modo tcg, sem ratio, sem preços TCG).
+    guard estiver inativo (modo tcg, sem ratio, sem preços TCG). `ref_data` diz, por
+    SKU, se a referência é venda ou anúncio ativo (fallback), só para o texto do aviso.
     """
     if classification_reference_source(config) not in ("ebay", "ebay_sold") or not tcg_prices:
         return None
-    kind = "Venda realizada" if classification_reference_source(config) == "ebay_sold" else "Pedida eBay"
+    sold_mode = classification_reference_source(config) == "ebay_sold"
+    entries = (ref_data or {}).get("entries") or {}
     max_ratio = config.get("deal_criteria", {}).get("max_sell_ref_vs_tcg_ratio")
     if max_ratio is None:
         return None
     max_ratio = float(max_ratio)
     min_total = config["deal_criteria"]["min_total_margin_pct"]
-    stats = {"checked": 0, "downgraded": 0, "kept_with_note": 0, "sem_tcg": 0}
+    stats = {"checked": 0, "downgraded": 0, "yellow_avisados": 0, "sem_tcg": 0}
     for row in rows:
-        if (row.deal_confidence != "GREEN" or row.match_confidence != "HIGH"
+        if ((row.deal_confidence not in ("GREEN", "YELLOW") and not _is_regua(row)) or row.match_confidence != "HIGH"
                 or not row.sku_id or not row.us_price_usd):
             continue
         tcg_usd = tcg_prices.get(row.sku_id)
@@ -1268,32 +1664,46 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None,
         stats["checked"] += 1
         if row.us_price_usd <= max_ratio * float(tcg_usd):
             continue
-        margin_vs_tcg = gross_margin(row.price_brl, float(tcg_usd) * config["currency"]["usd_brl"])
-        if margin_vs_tcg >= min_total:
-            stats["kept_with_note"] += 1
-            row.main_risk = (
-                f"{row.main_risk} | {kind} US$ {row.us_price_usd:.2f} descolada da "
-                f"ref TCG US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x), mas a margem vs "
-                f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo."
-            )
+        if (entries.get(row.sku_id) or {}).get("ref_kind") == REF_KIND_BIN_FALLBACK:
+            kind = "Anúncio ativo no eBay (pedida)"
         else:
-            stats["downgraded"] += 1
-            row.deal_confidence = "RED"
-            row.bucket = "rejected"
-            row.reject_reason = "ref_venda_descolada_tcg"
-            row.main_risk = (
-                f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG "
-                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x — pedida órfã que não "
-                f"acompanhou queda de preço?) e a margem vs TCG ({margin_vs_tcg:.1%}) "
-                f"não atinge o mínimo de {min_total:.0%}. Margem oficial provável miragem."
-            )
-            row.recommended_action = (
-                "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
-            )
+            kind = "Venda realizada" if sold_mode else "Pedida eBay"
+        margin_vs_tcg = gross_margin(row.price_brl, float(tcg_usd) * config["currency"]["usd_brl"])
+        orphan = "" if kind == "Venda realizada" else " — pedida órfã que não acompanhou queda de preço?"
+        contra_tcg = ("ainda passa" if margin_vs_tcg >= min_total else "não atinge") + f" o mínimo de {min_total:.0%}"
+        risk = (f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG US$ {float(tcg_usd):.2f} "
+                f"(>{max_ratio:.1f}x{orphan}); a margem vs TCG {contra_tcg}")
+        action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
+        if row.deal_confidence == "YELLOW":
+            stats["yellow_avisados"] += 1
+            row.main_risk = f"{row.main_risk} | {risk}"
+            row.recommended_action = f"{row.recommended_action} | {action}"
+            continue
+        if _is_regua(row):   # o motivo de rejeição continua o corte; a dúvida tira a margem
+            row.doubt_kind, row.main_risk, row.recommended_action = "referência divergente do TCGplayer", risk, action
+            continue
+        stats["downgraded"] += 1
+        row.deal_confidence = "RED"
+        row.bucket = "rejected"
+        row.doubt_kind = "referência divergente do TCGplayer"
+        row.reject_reason = "ref_venda_descolada_tcg"
+        row.main_risk = risk
+        row.recommended_action = action
     return stats
 
 
-def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) -> dict | None:
+def mark_no_tcg_compare(rows: list, tcg_prices: dict, config: dict) -> None:
+    """A comparação com o TCGplayer não pode ser pulada em silêncio (TCG vencido, ausente ou sem o SKU)."""
+    if (config.get("deal_criteria") or {}).get("max_sell_ref_vs_tcg_ratio") is None:
+        return
+    for row in rows:
+        if (row.sku_id and row.us_price_usd and not tcg_prices.get(row.sku_id)
+                and (row.deal_confidence in ("GREEN", "YELLOW") or _is_regua(row))):
+            add_notice(row, NOTICE_NO_TCG)
+
+
+def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path,
+                                  ref_data: dict | None = None) -> dict | None:
     """Caminho ÚNICO (single-source e orquestrador) do guard de plausibilidade:
     carrega os preços TCG do references.us_file (que segue existindo no modo
     eBay — é o mesmo arquivo do piso anti-lixo do build_ebay_reference) e
@@ -1315,8 +1725,10 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) ->
         print(f"  [guard] plausibilidade da pedida eBay PULADA — {rel} defasado "
               f"({us_age}d > {max_age}d): snapshot TCG velho não pode rebaixar deal. "
               "Rode build_us_reference.py e re-rode o scan.")
+        mark_no_tcg_compare(rows, {}, config)
         return None
-    stats = apply_sell_ref_plausibility_guard(rows, tcg_prices, config)
+    stats = apply_sell_ref_plausibility_guard(rows, tcg_prices, config, ref_data)
+    mark_no_tcg_compare(rows, tcg_prices, config)
     if stats is None:
         if config.get("deal_criteria", {}).get("max_sell_ref_vs_tcg_ratio") is not None:
             print(f"  [guard] plausibilidade da pedida eBay PULADA — {rel} ausente/vazio "
@@ -1324,8 +1736,8 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path) ->
         return None
     age_txt = "?" if us_age is None else str(us_age)
     print(f"  [guard] plausibilidade pedida eBay vs TCG (ref {age_txt}d): "
-          f"{stats['checked']} GREEN checados · "
-          f"{stats['downgraded']} descolados -> RED · {stats['kept_with_note']} mantidos c/ nota · "
+          f"{stats['checked']} GREEN/YELLOW checados · "
+          f"{stats['downgraded']} descolados -> RED · {stats['yellow_avisados']} YELLOW avisados · "
           f"{stats['sem_tcg']} sem preço TCG")
     return stats
 
@@ -1420,7 +1832,8 @@ ACTION_REF_PEDIDA = "Conferir vendas recentes do produto no eBay antes de compra
 def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict) -> dict:
     """Modo `ebay_sold`: GREEN só com VENDA REALIZADA e amostra suficiente.
       - referência de fallback no BIN ativo (pedida) -> YELLOW review_required;
-      - vendas avulsas (lote não conta) < min_sales_for_green -> YELLOW review_required.
+      - menos de MIN_SALES_FOR_PRICE vendas nem chega aqui: não tem preço (ver load_classification_reference);
+      - daí até min_sales_for_green - 1 é régua: margem à vista, fora dos aprovados.
     RED/YELLOW e a margem oficial ficam intocados (é confiança, não preço — mesmo
     padrão do freshness guard). No-op fora do modo ebay_sold. Retorna contadores."""
     stats = {"bin_fallback": 0, "amostra_fina": 0}
@@ -1431,24 +1844,25 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
     min_n = int((ref_data or {}).get("min_sales_for_green")
                 or sold_ref_cfg(config)["min_sales_for_green"])
     for row in rows:
-        if not row.sku_id or row.deal_confidence != "GREEN":
+        if not row.sku_id or (row.deal_confidence != "GREEN" and not _is_regua(row)):
             continue
         e = entries.get(row.sku_id)
         if not e or e.get("status") != "ok":
             continue
         kind = e.get("ref_kind") or ""
+        if kind not in (REF_KIND_SOLD, REF_KIND_BIN_FALLBACK) and row.deal_confidence == "GREEN":
+            _fora_das_aprovadas(row, "checagem_de_vendas_nao_rodou", "Referência sem venda realizada identificada")
         n_unit = int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0)
         if kind == REF_KIND_BIN_FALLBACK:
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0))
-            row.recommended_action = ACTION_REF_PEDIDA
+            _downgrade_to_review(row, RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0)),
+                                 ACTION_REF_PEDIDA, "sem venda: referência é anúncio ativo")
             stats["bin_fallback"] += 1
         elif kind == REF_KIND_SOLD and (e.get("thin") or n_unit < min_n):
-            row.deal_confidence = "YELLOW"
-            row.bucket = "review_required"
-            row.main_risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
-            row.recommended_action = ACTION_AMOSTRA_FINA
+            risk = RISK_AMOSTRA_FINA.format(n=n_unit, min_n=min_n)
+            if row.deal_confidence == "GREEN":       # a de margem baixa já está fora
+                row.deal_confidence, row.bucket, row.reject_reason = "RED", "rejected", "poucas_vendas"
+                row.main_risk = " | ".join([risk, *row.main_risk.split(" | ")[1:]])
+                row.recommended_action = ACTION_AMOSTRA_FINA
             stats["amostra_fina"] += 1
     return stats
 
@@ -1478,6 +1892,9 @@ def load_and_apply_sold(rows: list, ref_data: dict | None, config: dict,
             row.sold_n = int(e.get("sold_n") or 0)
             row.sold_last = e.get("last_sold") or ""
             row.sold_url = e.get("url") or ""
+            if e["usd"] is None and row.reject_reason == "sem_referencia_us":
+                _para_conferir(row, f"sem referência: só {e['n_unit']} venda(s)")
+                row.reject_reason, row.main_risk, row.recommended_action = "", row.doubt_kind, ACTION_AMOSTRA_FINA
             stats["venda" if row.ref_kind == REF_KIND_SOLD else "bin_fallback"] += 1
         else:
             stats["sem"] += 1
@@ -1487,7 +1904,7 @@ def load_and_apply_sold(rows: list, ref_data: dict | None, config: dict,
             row.tcg_ref_brl, row.tcg_margin_pct = compute_ebay_margin(row.price_brl, float(t), fx)
     print(f"  [venda] referência de venda realizada: {stats['venda']} linhas com venda · "
           f"{stats['bin_fallback']} em fallback (BIN ativo, nunca GREEN) · {stats['sem']} sem referência · "
-          f"{guards['amostra_fina']} GREEN->YELLOW por amostra fina · "
+          f"{guards['amostra_fina']} fora dos aprovados por amostra fina · "
           f"{guards['bin_fallback']} GREEN->YELLOW por fallback")
     return stats
 
@@ -1552,6 +1969,7 @@ def run(args: argparse.Namespace) -> int:
             url=item.get("url", ""),
             price_brl=_parse_price(item.get("price_brl", 0.0)),
             qty_avail=qty_avail,
+            readings_differ=bool(item.get("readings_differ")),
         )
         classify(row, registry, us_reference, config)
         rows.append(row)
@@ -1559,11 +1977,12 @@ def run(args: argparse.Namespace) -> int:
     # Guard de plausibilidade da pedida eBay vs ref TCG (modo eBay apenas) —
     # ANTES do freshness: o RED `ref_venda_descolada_tcg` prevalece sobre o
     # rebaixamento GREEN->YELLOW de referência velha.
-    load_and_apply_sell_ref_guard(rows, config, SCRIPT_DIR)
+    load_and_apply_sell_ref_guard(rows, config, SCRIPT_DIR, ref_data)
 
     # Modo ebay_sold: guards de confiança (amostra fina / fallback nunca GREEN) +
     # colunas de venda/TCG informativo — ANTES do freshness.
     load_and_apply_sold(rows, ref_data, config, SCRIPT_DIR)
+    apply_sales_check(rows, ref_data, config)
 
     # Freshness guard — referência US velha pode inflar margem em GREEN falso (o
     # modo de falha histórico dos tins). Acima da validade, rebaixa GREEN->YELLOW
@@ -1579,10 +1998,11 @@ def run(args: argparse.Namespace) -> int:
     # Lado de VENDA (eBay US via Probstein) — enriquecimento INFORMATIVO:
     # preenche as colunas ebay_* sem tocar em classificação/margem oficial.
     load_and_apply_ebay(rows, config, SCRIPT_DIR)
+    blank_doubts(rows)
 
     buckets = {"real_opportunities": [], "review_required": [], "rejected": []}
     for row in rows:
-        buckets[row.bucket].append(row)
+        buckets[output_bucket(row)].append(row)
     # Ordena cada balde por margem total desc — os maiores deltas saltam primeiro.
     for key in buckets:
         buckets[key].sort(
@@ -1616,7 +2036,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"  SKUs no registry  : {len(registry)}")
     print("-" * 64)
     print(f"  Oportunidades reais (GREEN) : {len(buckets['real_opportunities'])}")
-    print(f"  Revisar manualmente         : {len(buckets['review_required'])}")
+    print(f"  A conferir (fora do cálculo): {len(buckets['review_required'])}")
     print(f"  Rejeitados                  : {len(buckets['rejected'])}")
     print("-" * 64)
     for row in buckets["real_opportunities"]:
@@ -1625,17 +2045,6 @@ def run(args: argparse.Namespace) -> int:
               f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     for row in buckets["review_required"]:
         print(f"  YELLOW {row.listing_id}  {row.title_br}  [{row.match_confidence}]")
-    # Near-misses: HIGH-match rejected, sorted by margin desc. Mostra sempre
-    # que GREEN ficar abaixo de 3 — ajuda a ver o que está perto do alvo.
-    if len(buckets["real_opportunities"]) < 3:
-        with_margin = [r for r in buckets["rejected"] if r.total_margin_pct is not None]
-        if with_margin:
-            print(f"  Top {min(5, len(with_margin))} matches HIGH rejeitados (near-misses, margem desc):")
-            for row in with_margin[:5]:
-                tag = "RED " if row.total_margin_pct < 0 else "RED+"
-                print(f"  {tag}  {row.listing_id}  {row.sku_name}")
-                print(f"         compra R$ {row.price_brl:.2f} | margem venda "
-                      f"{row.total_margin_pct:.1%} | ROI {row.roi_pct:.1%}")
     print("-" * 64)
     print(f"  Resultados em: {out_dir}")
     if xlsx_ok:

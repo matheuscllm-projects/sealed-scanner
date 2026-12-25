@@ -86,11 +86,20 @@ def test_carta_ou_fichario_avulso_nao_e_venda_da_caixa(title):
 
 
 @pytest.mark.parametrize("title", [
-    "Pokemon Surging Sparks Elite Trainer Box Factory Sealed w/ Magneton Promo",
-    "Pokemon TCG Journey Together Build & Battle Box Sealed Stamped Promo Inside".replace("Stamped Promo", "Promo"),
+    "Pokemon TCG Journey Together Build & Battle Box Sealed Promo Inside",
+    "Pokemon Surging Sparks Elite Trainer Box Factory Sealed Promo Card Inside",
 ])
 def test_caixa_fechada_que_cita_a_promo_continua_valendo(title):
     assert _sold(title) == "ok"
+
+
+@pytest.mark.parametrize("title", [
+    "Pokemon Surging Sparks Elite Trainer Box Factory Sealed w/ Magneton Promo",   # o cadastro não diz qual é a promo
+    "Pokemon Surging Sparks Elite Trainer Box Factory Sealed Charizard Promo Inside",
+    "Pokemon Surging Sparks Booster Box Factory Sealed Promo Inside",              # caixa de booster não vem com promo
+])
+def test_promo_com_nome_ou_em_outro_produto_fica_fora(title):
+    assert _sold(title) != "ok" and _bin(title) == []
 
 
 @pytest.mark.parametrize("title", [

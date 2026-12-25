@@ -61,8 +61,8 @@ def test_gate_aceita_ingles_sem_marcador_e_exige_set_e_tipo():
     assert not SI.sold_title_passes_gate("Pokemon TCG Prismatic Booster Box", _sku())
 
 
-def test_gate_lote_nao_veta_mas_exclude_de_tipo_sim():
-    assert SI.sold_title_passes_gate("Lot of 2 Pokemon Surging Sparks Booster Box", _sku())
+def test_gate_lote_e_exclude_de_tipo_saem_da_mediana():
+    assert not SI.sold_title_passes_gate("Lot of 2 Pokemon Surging Sparks Booster Box", _sku())
     assert not SI.sold_title_passes_gate("Pokemon Surging Sparks Booster Box Bundle", _sku())
 
 
@@ -193,10 +193,10 @@ def test_bloqueio_signin():
     ("Pair of Surging Sparks Booster Boxes", (True, 2)),
     ("Bundle of 4 Surging Sparks Booster Box", (True, 4)),
     ("Bundle of five Surging Sparks Booster Box", (True, 5)),
-    ("Pokemon Surging Sparks 3 Booster Boxes", (True, 3)),
-    ("Pokemon Surging Sparks 2 ETBs", (True, 2)),
-    ("Pokemon Surging Sparks four tins", (True, 4)),
-    ("Pokemon Surging Sparks 5 Tins", (True, 5)),
+    ("Pokemon Surging Sparks 3 Booster Boxes", (True, None)),      # número no meio, sem forma de lote: conferir
+    ("Pokemon Surging Sparks 2 ETBs", (True, None)),
+    ("Pokemon Surging Sparks four tins", (True, None)),
+    ("Pokemon Surging Sparks 5 Tins", (True, None)),
 ])
 def test_detect_lot_marcadores_extras(title, esperado):
     assert SI.detect_lot(title) == esperado

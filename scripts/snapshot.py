@@ -42,6 +42,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -177,6 +179,69 @@ def _row_margin(r: dict) -> float | None:
     return None if antiga is None or antiga <= -100 else antiga / (1.0 + antiga / 100.0)
 
 
+_MARGIN_KEYS = ("Margem venda %", "Margem total %", "ROI aquisição %", "Lucro bruto (R$)",
+                "Margem vs eBay %", "Margem vs TCG %")
+
+
+def _apply_doubt(r: dict) -> None:
+    """Linha a conferir (status gravado pelo scanner; CSV antigo: YELLOW ou margem suspeita em RED)
+    fica sem margem e fora da conta."""
+    if (r["_bucket"] == "review_required" or (r.get("Motivo da conferência") or "").strip()
+            or (r.get("Motivo de rejeição") or "").strip() in ("margem_anomala", "ref_venda_descolada_tcg")):
+        r["_bucket"], r["_total"] = "review_required", None
+        for k in _MARGIN_KEYS:
+            if k in r:
+                r[k] = ""
+
+
+NO_SALES = "sem checagem de vendas"
+_AVISO_REASONS = ("poucas_vendas", "referencia_nao_e_mercado", "checagem_de_vendas_nao_rodou")
+
+
+def aviso(r: dict) -> str:
+    return (r.get("Aviso") or "").strip()
+
+
+def approval_line(rows: list[dict]) -> str:
+    ok = [r for r in rows if r["_bucket"] == "real_opportunities"]
+    sem = sum(NO_SALES in aviso(r) for r in ok)
+    return f"Aprovadas com vendas conferidas: {len(ok) - sem} · aprovadas sem checagem de vendas: {sem}"
+
+
+def notice_lines(rows: list[dict], sold_mode: bool = False) -> list[str]:
+    """Todo aviso do CSV/XLSX fora da lista "A conferir" (que já mostra o risco de cada linha)."""
+    avisadas = [r for r in rows if r["_bucket"] != "review_required"
+                and (aviso(r) or (r.get("Motivo de rejeição") or "").strip() in _AVISO_REASONS)]
+    lines = [f"_{approval_line(rows)}_", ""]
+    if not avisadas:
+        return lines
+    lines += ["## ⚠️ Avisos por anúncio", "", "| Onde | Título | Status | Aviso | Links |", "|---|---|---|---|---|"]
+    for r in avisadas:
+        risco = (r.get("Risco principal") or "").strip() if r.get("Motivo de rejeição") in _AVISO_REASONS else ""
+        lines.append(f"| {src(r)} | {_cell(r.get('Título (BR)') or '')} | {_bucket_label(r['_bucket'], r.get('_total'))} | "
+                     f"{_cell(' — '.join(filter(None, (aviso(r), risco))))} | {links_cell(r, sold_mode=sold_mode)} |")
+    return lines + [""]
+
+
+def doubt_lines(rows: list[dict], sold_mode: bool = False) -> list[str]:
+    """Lista à parte: os dois preços, os dois links e o motivo, na ordem da coleta."""
+    doubts = [r for r in rows if r["_bucket"] == "review_required"]
+    lines = ["## 🟡 A conferir (fora do cálculo de arbitragem)", ""]
+    if not doubts:
+        return lines + ["_Nenhum anúncio a conferir._", ""]
+    kinds = Counter((r.get("Motivo da conferência") or "").strip() or "sem motivo registrado" for r in doubts)
+    lines += ["Por motivo: " + " · ".join(f"{k} {n}" for k, n in kinds.most_common()), "",
+              "| Onde | Título | Produto | Preço BR (R$) | Ref. (R$) | Motivo | Links |",
+              "|---|---|---|---:|---:|---|---|"]
+    for r in doubts:
+        motivo = " — ".join(filter(None, ((r.get("Motivo da conferência") or "").strip(),
+                                         (r.get("Risco principal") or "").strip(), aviso(r))))
+        lines.append(f"| {src(r)} | {_cell(r.get('Título (BR)') or '')} | {_cell(r.get('Produto (canônico)') or '-')} | "
+                     f"{fmt_brl(r.get('Preço BR (R$)'))} | {fmt_brl(r.get('Preço US (R$)'))} | {_cell(motivo)} | "
+                     f"{links_cell(r, sold_mode=sold_mode)} |")
+    return lines + [""]
+
+
 def _is_unpriced_product(r: dict) -> bool:
     """Produto reconhecido mas sem margem: match ambíguo ou SKU sem referência.
     Aparece na entrega com "-" (antes sumia em silêncio)."""
@@ -210,6 +275,7 @@ def collect_rows_unified(scan_dir: Path, include_unpriced: bool = False) -> list
         for r in csv.DictReader(fh):
             r["_bucket"] = _bucket_from_confidence(r.get("Confiança do deal"))
             r["_total"] = _row_margin(r)
+            _apply_doubt(r)
             if r["_total"] is None and not (include_unpriced and _is_unpriced_product(r)):
                 continue
             rows.append(r)
@@ -235,10 +301,11 @@ def collect_rows_legacy(latest_only: bool = False,
                 for r in csv.DictReader(fh):
                     r["_bucket"] = fn.replace(".csv", "")
                     r["_total"] = _row_margin(r)
-                    if r["_total"] is None:
+                    _apply_doubt(r)
+                    if r["_total"] is None and not _is_unpriced_product(r):
                         continue
                     rows.append(r)
-    rows.sort(key=lambda r: r["_total"], reverse=True)
+    rows.sort(key=lambda r: r["_total"] if r["_total"] is not None else -1e9, reverse=True)
     return rows
 
 
@@ -311,8 +378,10 @@ def fmt_pct(v) -> str:
 
 
 def _cell(text: str) -> str:
-    """Texto de terceiro dentro de tabela markdown: "|" ou quebra de linha partiria a linha."""
-    return " ".join(str(text).replace("|", "/").split())
+    """Texto de terceiro (título, vendedor) no markdown: sem partir a linha nem virar link ou HTML."""
+    limpo = str(text).translate(str.maketrans("|[]<>`", "/()‹›'")).replace("://", ": //")
+    limpo = re.sub(r"(?i)www\.", "www .", limpo).replace("@", " (at) ")   # o GitHub liga sozinho
+    return " ".join(re.sub(r"%(?=%)", "% ", limpo).split())   # "%%" abre comentário no Obsidian
 
 
 def fmt_qty(v) -> str:
@@ -432,10 +501,13 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
       - a oferta "líder" (mais barata) p/ o link da coluna Links,
       - a escada de ofertas (todas as unidades disponíveis, BR asc).
 
+    Linha a conferir não entra em grupo nenhum (ver `doubt_lines`), e ofertas, unidades e mediana
+    contam só as do mesmo status da referência: a de régua não soma no total do produto aprovado.
+
     Retorna a lista ordenada pela melhor margem desc.
     """
     groups: dict[str, list[dict]] = {}
-    for r in rows:
+    for r in (r for r in rows if r.get("_bucket") != "review_required"):
         groups.setdefault(_group_key(r), []).append(r)
 
     out: list[dict] = []
@@ -475,9 +547,10 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
         else:
             ref = ladder[0] if ladder else listings[0]
 
-        br_prices = [p for p in (_to_float(x.get("Preço BR (R$)")) for x in listings) if p is not None]
-        qtys = [q for q in (_to_float(x.get("Qtd disponível")) for x in listings) if q is not None]
-        qtd_partial = len(qtys) < len(listings)
+        counted = [x for x in listings if x.get("_bucket") == ref.get("_bucket")]
+        br_prices = [p for p in (_to_float(x.get("Preço BR (R$)")) for x in counted) if p is not None]
+        qtys = [q for q in (_to_float(x.get("Qtd disponível")) for x in counted) if q is not None]
+        qtd_partial = len(qtys) < len(counted)
 
         br_ref = _to_float(ref.get("Preço BR (R$)"))
         tcg_brl = _to_float(ref.get("Preço US (R$)"))
@@ -526,7 +599,7 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
                 "delta": delta,
                 "qtd_total": int(sum(qtys)) if qtys else None,
                 "qtd_partial": qtd_partial,  # algum anúncio sem estoque parseado
-                "n_ofertas": len(listings),
+                "n_ofertas": len(counted),
                 "ref": ref,
                 "leader": ref,               # alias retrocompat (== ref)
                 "ladder": ladder,
@@ -539,7 +612,8 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
 
 
 def group_status_label(g: dict) -> str:
-    return _bucket_label(g["bucket"], g["margem"])
+    note = aviso(g.get("ref") or {}) if g["bucket"] == "real_opportunities" else ""
+    return _bucket_label(g["bucket"], g["margem"]) + (f" · {note}" if note else "")
 
 
 def fmt_qtd_total(g: dict) -> str:
@@ -575,11 +649,22 @@ def tcg_info_cell(g: dict) -> str:
 
 
 def group_risco(g: dict) -> str:
-    for x in g["ladder"]:
+    """Avisos distintos do grupo, o da oferta de referência primeiro. O risco de uma oferta
+    RED só aparece quando não há outra a conferir: ela não está à venda na entrega."""
+    ref = g.get("ref")
+    ofertas = sorted(g["ladder"], key=lambda x: x is not ref)
+    suspeitas = [x for x in ofertas if is_suspect(x)]
+    vivas = [x for x in suspeitas if x["_bucket"] != "rejected"] or suspeitas
+    avisos: dict[str, str] = {}
+    for x in ofertas:
         risco = (x.get("Risco principal") or "").strip()
-        if risco and is_suspect(x):
-            return risco
-    return "match ambíguo (1 anúncio casa com 2+ SKUs)"
+        if x is ref and x["_bucket"] == "real_opportunities" and not is_suspect(x):
+            risco = risco.partition(" | ")[2]      # verde: só a nota, não o texto padrão
+        elif not any(x is v for v in vivas):
+            continue
+        if risco:       # o mesmo aviso com outra margem não é outro aviso
+            avisos.setdefault(re.sub(r"-?[\d.,]+%", "%", risco), risco)
+    return " · ".join(avisos.values()) or "match ambíguo (1 anúncio casa com 2+ SKUs)"
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -724,8 +809,8 @@ def main() -> None:
     n_yellow = sum(1 for r in rows if r["_bucket"] == "review_required")
     n_red = sum(1 for r in rows if r["_bucket"] == "rejected")
     g_green = sum(1 for g in groups if g["bucket"] == "real_opportunities")
-    g_yellow = sum(1 for g in groups if g["bucket"] == "review_required")
     g_red = sum(1 for g in groups if g["bucket"] == "rejected")
+    n_counted = n_green + n_red
 
     lines: list[str] = []
     lines.append("---")
@@ -738,7 +823,7 @@ def main() -> None:
     lines.append(f"date: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}")
     lines.append(f"hora: {datetime.now(timezone.utc).strftime('%H:%M UTC')}")
     lines.append(f"green: {g_green}")
-    lines.append(f"yellow: {g_yellow}")
+    lines.append(f"yellow: {n_yellow}")
     lines.append(f"red: {g_red}")
     lines.append("---")
     lines.append("")
@@ -802,9 +887,9 @@ def main() -> None:
     lines.extend(new_set_notes(meta))
     lines.append("")
     lines.append(
-        f"**Produtos**: 🟢 GREEN = {g_green} · 🟡 YELLOW = {g_yellow} · "
-        f"🔴 RED = {g_red} · **Total produtos** = {len(groups)} "
-        f"_(consolidados de {len(rows)} anúncios: {n_green} GREEN / {n_yellow} YELLOW / {n_red} RED)_"
+        f"**Produtos**: 🟢 GREEN = {g_green} · 🔴 RED = {g_red} · **Total produtos** = {len(groups)} "
+        f"_(consolidados de {n_counted} anúncios: {n_green} GREEN / {n_red} RED)_ · "
+        f"🟡 A conferir: {n_yellow} anúncio(s), fora do cálculo"
     )
     discarded = count_discarded(scan_dir_used) if scan_dir_used else {}
     if discarded:
@@ -816,11 +901,11 @@ def main() -> None:
     lines.append("")
 
     # ── Entrega AGRUPADA POR PRODUTO: GREEN + YELLOW (acionáveis) ──
-    actionable = [g for g in groups if g["bucket"] in ("real_opportunities", "review_required")]
-    lines.append("## 🟢🟡 Produtos acionáveis (GREEN + YELLOW)")
+    actionable = [g for g in groups if g["bucket"] == "real_opportunities"]
+    lines.append("## 🟢 Produtos acionáveis (GREEN)")
     lines.append("")
     if not actionable:
-        lines.append("> Nenhum produto GREEN/YELLOW neste scan.")
+        lines.append("> Nenhum produto GREEN neste scan.")
     else:
         if sold_is_ref:
             lines.append(
@@ -904,7 +989,7 @@ def main() -> None:
                 if sold_is_ref:
                     oferta = links_cell(x, sold_mode=True)
                 lines.append(
-                    f"| {_bucket_label(x['_bucket'], x.get('_total'))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
+                    f"| {' · '.join(filter(None, (_bucket_label(x['_bucket'], x.get('_total')), aviso(x))))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
                     f"{fmt_brl(x.get('Preço BR (R$)'))} | {fmt_pct(x.get('_total'))} | {fmt_pct(roi_aquisicao(_to_float(x.get('Preço BR (R$)')), _to_float(x.get('Preço US (R$)'))))} | {oferta} |"
                 )
             lines.append("")
@@ -915,11 +1000,14 @@ def main() -> None:
             lines.append("**⚠️ Conferir manualmente antes de comprar:**")
             lines.append("")
             for i, g in suspects:
-                lines.append(f"- **#{i}** {g['produto']}: {group_risco(g)}")
+                lines.append(f"- **#{i}** {_cell(g['produto'])}: {_cell(group_risco(g))}")
             lines.append("")
 
+    lines.extend(notice_lines(rows, sold_is_ref))
+    lines.extend(doubt_lines(rows, sold_is_ref))
+
     # ── Ranking completo por produto (todos, incl. RED) — referência ──
-    lines.append("## Ranking completo por produto (do mais vantajoso pro menos)")
+    lines.append("## Ranking completo por produto (do mais vantajoso pro menos; RED fica sem posição)")
     lines.append("")
     if sold_is_ref:
         lines.append(
@@ -940,6 +1028,8 @@ def main() -> None:
         )
         lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
     for i, g in enumerate(groups, start=1):
+        if g["bucket"] != "real_opportunities":
+            i = "—"
         if sold_is_ref:
             lines.append(
                 f"| {i} | {group_status_label(g)} | {_cell(g['produto'])[:60]} | "
@@ -977,7 +1067,7 @@ def main() -> None:
     lines.append(f"- **Ref. Nacional (R$)** = preço da oferta de REFERÊNCIA = a unidade mais barata que tem referência {ref_name} (a mesma oferta que dá a margem e o link da linha — nunca cruzamos preço de um anúncio com referência de outro). A `mediana BR` no detalhamento dá o contexto de mercado nacional; a escada mostra unidades ainda mais baratas que eventualmente estejam sem referência.")
     if sold_is_ref:
         lines.append("- **Venda eBay (R$)** = MEDIANA das vendas REALIZADAS do produto em inglês no eBay US nos últimos 90 dias (só vendas nos EUA, lote normalizado por unidade, sem frete), em R$ ao câmbio do scan — a **referência única de classificação** deste perfil (operador 2026-11-16: \"preço no TCGplayer não é referência de venda, eBay vende muito barato\"). O valor é linkado à venda mais recente.")
-        lines.append(f"- **Nº vendas** = quantas vendas entraram na mediana. Menos de {min_n} vendas avulsas (lote não conta) = amostra fina, nunca GREEN. `0 · pedida` = SEM venda no período: a referência é o menor anúncio ATIVO (pedida, não venda) — marcado, nunca GREEN. SKU sem venda e sem anúncio fica RED sem referência.")
+        lines.append(f"- **Nº vendas** = quantas vendas entraram na mediana. Menos de {min_n} vendas avulsas (lote não conta) = amostra fina, nunca GREEN (com 1 ou 2 vendas sai sem referência, na lista a conferir; de 3 para cima é régua, com a margem à vista). `0 · pedida` = SEM venda no período: a referência é o menor anúncio ATIVO (pedida, não venda) — marcado, nunca GREEN. SKU sem venda e sem anúncio fica RED sem referência.")
         lines.append("- **Ref. TCG (R$)** e **Margem vs TCG %** = TCGplayer Market (US$→R$), coluna INFORMATIVA para validar o preço: nunca classifica.")
     elif ebay_is_ref:
         lines.append("- **Ref. eBay (R$)** = menor anúncio ATIVO no eBay US (Buy It Now, item nos EUA; PEDIDA, não venda realizada; sem frete), convertido pra R$ pelo câmbio do scan — a **referência única de classificação** deste perfil (operador 2026-08-15). SKU sem anúncio plausível fica sem referência → RED.")
@@ -996,11 +1086,11 @@ def main() -> None:
         lines.append("- **Ref. eBay (R$)** e **Margem vs eBay %** = lado de VENDA (eBay US, onde se vende via Probstein): menor anúncio ATIVO — é PEDIDA, não venda realizada, e NÃO inclui frete. Colunas INFORMATIVAS: nunca mudam a classificação GREEN/YELLOW/RED, que segue 100% a Ref. TCG.")
         lines.append("- Referência eBay vem de `build_ebay_reference.py` (opcional). Sem ela, as colunas eBay ficam `-` e nada mais muda.")
     lines.append(f"- **Δ R$/unid** = Ref. {ref_name} R$ − Ref. Nacional R$, em reais por unidade do produto.")
-    lines.append("- **⚠️** = produto com alguma oferta que precisa de conferência manual (match ambíguo YELLOW ou margem/variante suspeita) — o motivo está listado acima.")
+    lines.append("- **🟡 A conferir** = anúncio em dúvida (match ambíguo, título ou idioma duvidoso, quantidade, menos de 3 vendas (sem referência), referência velha/ativa/divergente, margem anômala, preço ilegível): fica sem margem e fora de aprovados, posições e totais. **Régua não é dúvida**: abaixo de 30% sai RED, com a margem, sem posição.")
     if sold_is_ref:
-        lines.append(f"- **GREEN** = margem venda ≥ 30% vs a VENDA realizada (pelo menos {min_n} vendas avulsas, referência do dia) · **YELLOW** = match ambíguo, amostra fina (menos de {min_n} vendas), fallback no anúncio ativo ou referência defasada · **RED** = < 30%, margem anômala (≥ 66,7% da venda = ROI de 200%), sem match, sem referência ou preço inválido. (Selado NÃO tem piso de preço.)")
+        lines.append(f"- **GREEN** = margem venda ≥ 30% vs a VENDA realizada (pelo menos {min_n} vendas avulsas, referência do dia) · **YELLOW** = a conferir, fora do cálculo · **RED** = < 30%, sem match ou sem referência. (Selado NÃO tem piso de preço.)")
     else:
-        lines.append("- **GREEN** = margem venda ≥ 30% · **YELLOW** = match ambíguo (1 anúncio casa com 2+ SKUs) · **RED** = < 30%, sem match, sem referência US ou preço inválido. (Selado NÃO tem piso de preço — o piso R$50 vale só para cartas avulsas.)")
+        lines.append("- **GREEN** = margem venda ≥ 30% · **YELLOW** = a conferir, fora do cálculo · **RED** = < 30%, sem match ou sem referência US. (Selado NÃO tem piso de preço — o piso R$50 vale só para cartas avulsas.)")
     lines.append("- Sem recomendação de compra — o operador decide capital.")
     lines.append("")
     lines.append(f"Gerado em {datetime.now(timezone.utc).isoformat(timespec='seconds')} via `scripts/snapshot.py`")
@@ -1008,8 +1098,8 @@ def main() -> None:
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Snapshot escrito em {out}")
     print(
-        f"  {g_green} GREEN, {g_yellow} YELLOW, {g_red} RED produtos "
-        f"(de {len(rows)} anúncios)"
+        f"  {g_green} GREEN, {g_red} RED produtos (de {n_counted} anúncios) · "
+        f"{n_yellow} anúncio(s) a conferir"
         + (" (modo legado por-bucket)" if legacy else "")
     )
 
