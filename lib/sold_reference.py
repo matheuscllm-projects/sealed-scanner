@@ -184,6 +184,8 @@ def realized_sales_from_store(records: list[dict], now, window_days: int = 90) -
             continue
         units = None
         from_lot = False
+        # shortcut: desde o r9 o gate de título tira lote antes; a divisão só alcança registro marcado sem a quantidade
+        # no título (ou build sem cadastro). Apagar junto com `from_lot` quando essa via não existir.
         if rec.get("is_lot"):
             try:
                 units = int(rec.get("units_in_lot") or 0)

@@ -82,19 +82,15 @@ def test_titulo_com_duvida_vira_amarelo_com_o_motivo(pokemon, title, word):
     f"{BOX} não amassada, sem nenhum defeito",
     f"{BOX} original, não é réplica",
     f"{BOX} nunca relacrada",
+    f"{BOX} 36 boosters",
     f"{BOX} em 3x sem juros",
+    f"{ETB} 9 boosters",
+    "Pokemon TCG Prismatic Evolutions Booster Bundle English (x6 Packs)",
     f"{BOX} 5 unidades disponíveis",
 ])
 def test_titulo_limpo_continua_verde(pokemon, title):
     row = _classify(title, pokemon)
     assert row.deal_confidence == "GREEN", row.main_risk
-
-
-@pytest.mark.parametrize("title", [f"{BOX} 36 boosters", f"{ETB} 9 boosters",
-                                   "Pokemon TCG Prismatic Evolutions Booster Bundle English (x6 Packs)"])
-def test_quantidade_no_titulo_vai_a_conferir(pokemon, title):
-    """r9: número que o nome do produto não traz é dúvida, mesmo sendo o conteúdo da caixa."""
-    assert _classify(title, pokemon).deal_confidence == "YELLOW"
 
 
 def test_kit_de_pre_lancamento_e_produto_nao_pre_venda(pokemon):

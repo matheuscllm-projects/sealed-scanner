@@ -150,7 +150,7 @@ def title_passes_gate(title: str, sku, foreign_terms=(), ignore_quantity: bool =
         return False
     from lib.sold_importers import detect_lot, single_from_product
     if single_from_product(title, norm) or (
-            not ignore_quantity and not sku.product_type.endswith("Case") and detect_lot(title)[0]):
+            not ignore_quantity and detect_lot(title)[0] and (detect_lot(title)[1] or not sku.product_type.endswith("Case"))):
         return False        # carta tirada da caixa, ou caixa com N unidades
     if any(S.contains_term(norm, t) for t in foreign_terms):
         return False        # cita OUTRO set do registry
@@ -159,7 +159,7 @@ def title_passes_gate(title: str, sku, foreign_terms=(), ignore_quantity: bool =
         return False
     own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
            getattr(sku, "set_name", ""), getattr(sku, "set_code", "")]
-    return ignore_quantity or not S.extra_words(title, sku.id, sku.name, own, sku.set_code)
+    return ignore_quantity or not S.extra_words(title, sku.id, sku.name, own, sku.set_code, sku.pack_count)
 
 
 def select_lowest(sku, items: list[dict], ref_usd: float | None,

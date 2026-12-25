@@ -485,7 +485,7 @@ _ONE_PACK_RE = re.compile(r"(?i)\b(?:single|loose)\b(?=(?:\W+\w+){0,2}?\W+(?:pac
 _SERIES_CODE_RE = re.compile(r"(?i)\b(?:sv|swsh|me)-?0?(\d{1,2}(?:\.\d)?)\b")   # "SV10": drop_neutral o apaga
 
 
-def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "") -> list[str]:
+def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "", pack_count: int = 0) -> list[str]:
     """Palavras que só o anúncio tem: versão, personagem, quantidade, estado ou origem que o produto não diz."""
     from lib.sold_importers import detect_lot, drop_neutral, leftover_quantity   # tardio: sold_importers importa este módulo
     text = _ENGLISH_VERSION_RE.sub(" ", _SHIPPED_FROM_RE.sub(" ", _SAID_ANYWAY_RE.sub(" ", title)))
@@ -496,7 +496,12 @@ def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "
     if number:
         text = re.sub(rf"(?i)\b{_SERIES}\s*[-–]?\s*0?{re.escape(number)}(?![.\d])(?!\s*(?:x\b|boosters|packs|pacotes|boxes|caixas))",
                       " ", text)
-    own = " ".join(map(str, [name, sku_id.replace("-", " "), *own_terms]))
+    if pack_count >= 2:       # "36 Packs" na caixa de 36 é o conteúdo; 1 no cadastro não é dado (há ETB com 1)
+        text = re.sub(rf"(?i)(?<![\d/])\b(?:x\s?)?{pack_count}(?:ct\b|\s*(?:x\s*)?(?:boosters|(?:(?:sleeved|booster)[\s-]+)?(?:packs|pacotes))\b)",
+                      " ", text)
+    # número solto de um apelido do set ("megaevolução 2.5") não vale: "(2)" é quantidade
+    terms = re.sub(r"(?<![\w-])\d+(?![\w-])", " ", " ".join(map(str, own_terms)))
+    own = " ".join([name, sku_id.replace("-", " "), terms])
     if "pokemon center" in normalize(name):
         own += " exclusive"                                 # mesmo apelido de _NAME_ALIASES
     text = _TERMS_OF_SALE_RE.sub(" ", _NEGATED_RE.sub(" ", drop_neutral(text)))    # "sem amassados" não é defeito
@@ -542,7 +547,7 @@ def title_doubt(title: str, sku) -> str | None:
     side = ebay_side_terms(sku)
     own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
            sku.set_name, sku.set_code]
-    if extra := extra_words(title, sku.id, sku.name, own, sku.set_code):
+    if extra := extra_words(title, sku.id, sku.name, own, sku.set_code, sku.pack_count):
         return f"Título diz o que o produto não diz ({', '.join(extra)}): pode ser outra versão, quantidade ou produto"
     return None
 

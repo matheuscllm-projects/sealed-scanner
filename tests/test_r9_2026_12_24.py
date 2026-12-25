@@ -117,3 +117,39 @@ def test_palavra_do_proprio_produto_continua_limpa(sku, titulo):
                                         ("ah-poster-lucario", "Caixa Ascended Heroes Coleção Premium Poster Mega Lucario")])
 def test_sinonimo_do_tipo_do_proprio_sku(sku, titulo):
     assert SI.sold_title_passes_gate(titulo, SKUS[sku])
+
+
+@pytest.mark.parametrize("sku,titulo", [(BOX, "Surging Sparks Booster Box 36 Packs"), (BOX, "Surging Sparks Booster Box 36ct"),
+                                        (ETB, "Surging Sparks Elite Trainer Box 9 Booster Packs")])
+def test_conteudo_que_o_cadastro_conhece_e_limpo(sku, titulo):
+    assert SI.sold_title_passes_gate(titulo, SKUS[sku])
+    assert _compra(sku, titulo).deal_confidence == "GREEN"
+
+
+@pytest.mark.parametrize("sku,titulo", [
+    (BOX, "Surging Sparks Booster Box 18 Packs"), (BOX, "Surging Sparks Booster Box 18/36 Packs"),
+    (BOX, "2x Surging Sparks Booster Box 36 Packs"), (BOX, "Lot of 2 Surging Sparks Booster Box 36 Packs"),
+    ("pre-booster-bundle-en", "Prismatic Evolutions Booster Bundle 36 Packs"),
+    ("blk-elite-trainer-box", "Black Bolt Elite Trainer Box 1 Pack"),     # cadastro diz 1: não é dado
+    (PACK, "Journey Together Booster Pack 36 Packs")])                      # sem pack_count no cadastro
+def test_conteudo_diferente_ou_desconhecido_fica_em_duvida(sku, titulo):
+    assert not SI.sold_title_passes_gate(titulo, SKUS[sku])
+    assert _compra(sku, titulo).deal_confidence != "GREEN"
+
+
+@pytest.mark.parametrize("sku,titulo", [
+    ("ah-pack-en", "Ascended Heroes Booster Pack (2)"),        # "2" não é neutro por causa de "megaevolução 2.5"
+    (BOX, "Lot of 10 Surging Sparks Booster Box"), (BOX, "Set of 5 Surging Sparks Booster Box"),
+    (BOX, "2x Surging Sparks Booster Box")])
+def test_lote_com_quantidade_escrita_fica_fora_da_referencia(sku, titulo):
+    assert not SI.sold_title_passes_gate(titulo, SKUS[sku])
+    assert not BE.title_passes_gate(titulo, SKUS[sku])
+
+
+def test_quantidade_no_sku_de_case_tambem_fica_fora_da_referencia():
+    data = S.load_yaml(Path(S.SCRIPT_DIR) / "sku_registry_onepiece.yaml", "sku_registry_onepiece.yaml")
+    sku = next(s for s in S.build_registry(data) if s.id == "prb02-booster-box-case-en")
+    base = "Premium Booster Vol. 2 - Booster Box Case"
+    assert SI.sold_title_passes_gate(base, sku)
+    assert not SI.sold_title_passes_gate(f"{base} (2)", sku)       # o "2" de "Vol. 2" não o torna neutro
+    assert not BE.title_passes_gate(f"{base} (2)", sku)

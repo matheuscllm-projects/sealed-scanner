@@ -384,7 +384,7 @@ def _sku_terms(sku) -> dict:
                               + list(over.get("extra_exclude_terms") or []))
 
         def get(k, d=None):
-            if k in ("id", "name", "product_type", "era_umbrella", "set_code"):
+            if k in ("id", "name", "product_type", "era_umbrella", "set_code", "pack_count"):
                 return sku.get(k, d)
             if k == "set_name":
                 return sku.get("set", d)
@@ -404,6 +404,7 @@ def _sku_terms(sku) -> dict:
         "product_type": get("product_type", "") or "",
         "set_name": get("set_name", "") or "",
         "set_code": get("set_code", "") or "",
+        "pack_count": int(get("pack_count", 0) or 0),
         "era_umbrella": bool(get("era_umbrella", False)),
     }
 
@@ -443,8 +444,12 @@ def _gate(title: str, norm: str, t: dict, foreign: dict | None) -> bool:
         return False
     if sold_only_reject(title, norm, t, foreign):
         return False
+    # Lote com quantidade escrita fica FORA do preço de referência (Diretor, 25/12): não se divide por unidade.
+    lot, units = detect_lot(title)      # no SKU de case, "Case" sozinho vem como lote sem contagem: não é quantidade
+    if lot and (units or not t["product_type"].endswith("Case")):
+        return False
     own = [t["product_type"], t["set_name"], t["set_code"], *t["set_terms"], *t["type_terms"], *t["requires_terms"]]
-    return not extra_words(title, t["id"], t["name"], own, t["set_code"])
+    return not extra_words(title, t["id"], t["name"], own, t["set_code"], t["pack_count"])
 
 
 @functools.lru_cache(maxsize=None)

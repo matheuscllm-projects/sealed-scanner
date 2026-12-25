@@ -98,7 +98,7 @@ def _lido(rec):
 # r9 (24/12/2026): quantidade escrita que o nome do produto não traz nunca é neutra, nem o conteúdo da caixa nem o lote
 # com contagem: estes saem do anúncio ativo e da mediana (a divisão por unidade deixa de valer para eles).
 R9_FORA = ("only 2 boxes", "1 of 2 boxes", "8 Booster Boxes", "two packs", "1 of 4 art", "No. 8", "Three Packs",
-           "Booster Box 24 Packs", "36ct", "36 Packs", "(x6 Packs)", "9 Packs", "Vol 1/2", "Booster Boxes", "- 2 Boxes", "18 Packs",
+           "Booster Box 24 Packs", "18/36 Packs", "Box x 36 Packs", "Vol 1/2", "Booster Boxes", "- 2 Boxes", "18 Packs",
            "x 1 Pack", "1/2 Surging", "2x ", "2x24", "Elite Trainer Boxes", "10 Packs", "10 packs", "10 Surging",
            "Booster Packs", "3 boxes left!")
 
