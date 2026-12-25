@@ -178,24 +178,18 @@ def test_yellow_descolada_que_passa_pelo_tcg_ganha_so_a_nota(tmp_path):
     assert "amassada" in row.main_risk and "ainda passa o mínimo" in row.main_risk
 
 
-def test_verde_descolado_com_5_vendas_segue_verde_com_a_nota(tmp_path):
+def test_verde_descolado_com_5_vendas_vai_a_conferir(tmp_path):
     row, antes = _todas_as_guardas(tmp_path, sold=_venda(5))
-    assert (antes, row.deal_confidence) == ("GREEN", "GREEN")
+    assert (antes, row.deal_confidence, row.doubt_kind) == ("GREEN", "RED", "referência divergente do TCGplayer")
     assert "ainda passa o mínimo" in row.main_risk
 
 
-@pytest.mark.parametrize("refs,motivo", [
-    ({"sold": _venda(4)}, "4 venda(s) avulsa(s) < 5"),
-    ({"sold": SEM_VENDA, "ebay": _bin(160.0)}, "menor anúncio ATIVO"),
-    ({"sold": _venda(6, _now_iso(5))}, "Referência US defasada (5d)"),
-], ids=["amostra_fina", "anuncio_ativo", "referencia_velha"])
-def test_rebaixamento_depois_da_nota_nao_apaga_o_aviso(tmp_path, refs, motivo):
+@pytest.mark.parametrize("refs", [{"sold": _venda(4)}, {"sold": SEM_VENDA, "ebay": _bin(160.0)},
+                                  {"sold": _venda(6, _now_iso(5))}], ids=["amostra_fina", "anuncio_ativo", "referencia_velha"])
+def test_divergente_continua_a_conferir_depois_das_outras_guardas(tmp_path, refs):
     row, antes = _todas_as_guardas(tmp_path, **refs)
-    fora = ("RED", "rejected") if motivo.startswith("4 venda") else ("YELLOW", "review_required")   # poucas vendas = régua
-    assert (antes, row.deal_confidence, row.bucket) == ("GREEN", *fora)
-    assert row.main_risk.startswith(motivo) or motivo in row.main_risk.split(" | ")[0]
+    assert (antes, row.doubt_kind) == ("GREEN", "referência divergente do TCGplayer")
     assert "descolada" in row.main_risk and "ainda passa o mínimo" in row.main_risk
-    assert "Margem bruta — custo" not in row.main_risk      # texto genérico do verde sai
 
 
 @pytest.mark.parametrize("refs,rotulo", [

@@ -21,7 +21,8 @@ from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from snapshot import _apply_doubt, _bucket_from_confidence, _row_margin, _to_float, roi_aquisicao  # noqa: E402
+from snapshot import (NO_SALES, _apply_doubt, _bucket_from_confidence, _row_margin, _to_float, aviso,  # noqa: E402
+                      roi_aquisicao, sold_link, tcg_link)
 
 COLS = [
     ("Confiança do deal", "Tier"),
@@ -38,6 +39,10 @@ COLS = [
     ("Confiança do match", "Match"),
     ("Risco principal", "Risco"),           # por que conferir: item sem preço depende deste texto
     ("URL", "URL"),
+    ("Link da referência", "Link da referência"),
+    ("Link TCG", "Link TCG"),
+    ("Motivo da conferência", "Motivo da conferência"),
+    ("Aviso", "Aviso"),
 ]
 FILLS = {
     "GREEN": PatternFill("solid", fgColor="C6EFCE"),
@@ -64,6 +69,7 @@ def main() -> None:
     for r in rows:
         r["_bucket"] = _bucket_from_confidence(r.get("Confiança do deal"))
         _apply_doubt(r)
+        r["Link da referência"], r["Link TCG"] = sold_link(r)[1] or tcg_link(r), tcg_link(r)
     sel = sorted((r for r in rows if r["_bucket"] == "real_opportunities"), key=lambda r: -_margin(r))
     conferir = [r for r in rows if r["_bucket"] == "review_required"]   # ordem da coleta, sem margem
 
@@ -100,6 +106,8 @@ def main() -> None:
         ("Scan", scan_dir.name),
         ("GREEN", green),
         ("A conferir (fora do cálculo)", yellow),
+        ("Aprovadas sem checagem de vendas", sum(NO_SALES in aviso(r) for r in sel)),
+        ("Aprovadas com vendas conferidas", sum(NO_SALES not in aviso(r) for r in sel)),
         ("RED (não incluídos)", len(rows) - len(sel) - len(conferir)),
         ("Total linhas scan", len(rows)),
     ]

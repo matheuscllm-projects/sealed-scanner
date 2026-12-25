@@ -194,6 +194,35 @@ def _apply_doubt(r: dict) -> None:
                 r[k] = ""
 
 
+NO_SALES = "sem checagem de vendas"
+_AVISO_REASONS = ("poucas_vendas", "referencia_nao_e_mercado", "checagem_de_vendas_nao_rodou")
+
+
+def aviso(r: dict) -> str:
+    return (r.get("Aviso") or "").strip()
+
+
+def approval_line(rows: list[dict]) -> str:
+    ok = [r for r in rows if r["_bucket"] == "real_opportunities"]
+    sem = sum(NO_SALES in aviso(r) for r in ok)
+    return f"Aprovadas com vendas conferidas: {len(ok) - sem} · aprovadas sem checagem de vendas: {sem}"
+
+
+def notice_lines(rows: list[dict], sold_mode: bool = False) -> list[str]:
+    """Todo aviso do CSV/XLSX fora da lista "A conferir" (que já mostra o risco de cada linha)."""
+    avisadas = [r for r in rows if r["_bucket"] != "review_required"
+                and (aviso(r) or (r.get("Motivo de rejeição") or "").strip() in _AVISO_REASONS)]
+    lines = [f"_{approval_line(rows)}_", ""]
+    if not avisadas:
+        return lines
+    lines += ["## ⚠️ Avisos por anúncio", "", "| Onde | Título | Status | Aviso | Links |", "|---|---|---|---|---|"]
+    for r in avisadas:
+        risco = (r.get("Risco principal") or "").strip() if r.get("Motivo de rejeição") in _AVISO_REASONS else ""
+        lines.append(f"| {src(r)} | {_cell(r.get('Título (BR)') or '')} | {_bucket_label(r['_bucket'], r.get('_total'))} | "
+                     f"{_cell(' — '.join(filter(None, (aviso(r), risco))))} | {links_cell(r, sold_mode=sold_mode)} |")
+    return lines + [""]
+
+
 def doubt_lines(rows: list[dict], sold_mode: bool = False) -> list[str]:
     """Lista à parte: os dois preços, os dois links e o motivo, na ordem da coleta."""
     doubts = [r for r in rows if r["_bucket"] == "review_required"]
@@ -206,7 +235,7 @@ def doubt_lines(rows: list[dict], sold_mode: bool = False) -> list[str]:
               "|---|---|---|---:|---:|---|---|"]
     for r in doubts:
         motivo = " — ".join(filter(None, ((r.get("Motivo da conferência") or "").strip(),
-                                         (r.get("Risco principal") or "").strip())))
+                                         (r.get("Risco principal") or "").strip(), aviso(r))))
         lines.append(f"| {src(r)} | {_cell(r.get('Título (BR)') or '')} | {_cell(r.get('Produto (canônico)') or '-')} | "
                      f"{fmt_brl(r.get('Preço BR (R$)'))} | {fmt_brl(r.get('Preço US (R$)'))} | {_cell(motivo)} | "
                      f"{links_cell(r, sold_mode=sold_mode)} |")
@@ -352,7 +381,7 @@ def _cell(text: str) -> str:
     """Texto de terceiro (título, vendedor) no markdown: sem partir a linha nem virar link ou HTML."""
     limpo = str(text).translate(str.maketrans("|[]<>`", "/()‹›'")).replace("://", ": //")
     limpo = re.sub(r"(?i)www\.", "www .", limpo).replace("@", " (at) ")   # o GitHub liga sozinho
-    return " ".join(limpo.split())
+    return " ".join(re.sub(r"%(?=%)", "% ", limpo).split())   # "%%" abre comentário no Obsidian
 
 
 def fmt_qty(v) -> str:
@@ -583,7 +612,8 @@ def group_products(rows: list[dict], sold_mode: bool = False) -> list[dict]:
 
 
 def group_status_label(g: dict) -> str:
-    return _bucket_label(g["bucket"], g["margem"])
+    note = aviso(g.get("ref") or {}) if g["bucket"] == "real_opportunities" else ""
+    return _bucket_label(g["bucket"], g["margem"]) + (f" · {note}" if note else "")
 
 
 def fmt_qtd_total(g: dict) -> str:
@@ -959,7 +989,7 @@ def main() -> None:
                 if sold_is_ref:
                     oferta = links_cell(x, sold_mode=True)
                 lines.append(
-                    f"| {_bucket_label(x['_bucket'], x.get('_total'))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
+                    f"| {' · '.join(filter(None, (_bucket_label(x['_bucket'], x.get('_total')), aviso(x))))} | {vendedor} | {src(x)} | {fmt_qty(x.get('Qtd disponível'))} | "
                     f"{fmt_brl(x.get('Preço BR (R$)'))} | {fmt_pct(x.get('_total'))} | {fmt_pct(roi_aquisicao(_to_float(x.get('Preço BR (R$)')), _to_float(x.get('Preço US (R$)'))))} | {oferta} |"
                 )
             lines.append("")
@@ -973,6 +1003,7 @@ def main() -> None:
                 lines.append(f"- **#{i}** {_cell(g['produto'])}: {_cell(group_risco(g))}")
             lines.append("")
 
+    lines.extend(notice_lines(rows, sold_is_ref))
     lines.extend(doubt_lines(rows, sold_is_ref))
 
     # ── Ranking completo por produto (todos, incl. RED) — referência ──

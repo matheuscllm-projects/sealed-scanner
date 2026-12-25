@@ -165,6 +165,8 @@ def _write_unified(all_rows: list, summaries: list[dict], out_dir: Path, stamp: 
                 info["green"], info["yellow"], info["red"],
                 info["elapsed_s"], (info["desc"] or info["error"])[:80],
             ])
+        for label, n in s.approval_totals(all_rows):
+            ws2.append([label, n])
         for kind, n in s.count_doubts(conferir):
             ws2.append([f"A conferir: {kind}", n])
         s.no_formulas(wb)
@@ -226,6 +228,7 @@ def run(args: argparse.Namespace) -> int:
     # GREEN) + colunas de venda e TCG informativo — ANTES do freshness. MESMO
     # caminho único do single-source; no-op nos demais modos.
     s.load_and_apply_sold(all_rows, ref_data, config, SCRIPT_DIR)
+    s.apply_sales_check(all_rows, ref_data, config)
 
     stale_age = s.apply_freshness_downgrade(all_rows, ref_data, config)
     if stale_age is not None:

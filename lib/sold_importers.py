@@ -35,7 +35,7 @@ from lib.analysis import history_store as store
 # Import duro de propósito (revisão v2): um fallback local silencioso esconderia o scanner
 # quebrado e deixaria as duas cópias divergirem.
 from sealed_arbitrage_scanner import (
-    PACK_ADJECTIVES, contains_term, drop_stock, ebay_side_terms, normalize, only_the_card, quantity_text)
+    PACK_ADJECTIVES, VARIATION_RE, contains_term, drop_stock, ebay_side_terms, normalize, only_the_card, quantity_text)
 
 # Marcadores de OUTRO idioma (whole-word, sem acento). Ausência de marcador = inglês.
 NON_EN_LANGUAGE_TERMS = (
@@ -493,6 +493,9 @@ def single_from_product(title: str, norm: str) -> bool:
 
 # Vetos de UNIDADE: display/case = caixa com N unidades, nunca a unidade.
 SOLD_UNIT_TERMS = ("display", "displays", "case", "cases")
+# Outra edição ou versão do mesmo produto fica fora da mediana e da liquidez; cede quando está no nome do SKU.
+SOLD_EDITION_TERMS = ("1st edition", "first edition", "1a edicao", "shadowless", "unlimited", "pokemon center",
+                      "exclusive")
 _PROTECTOR_CASE_RE = re.compile(r"\b(?:w|with)\s+(?:a\s+|plastic\s+|acrylic\s+|protective\s+)?case\b")
 _UNIT_TERMS_OK_TYPES = frozenset({"booster box", "mini tin display"})  # o tipo É o display
 # Por tipo de produto (product_type do registry, minúsculo): outro produto de nome parecido.
@@ -508,7 +511,8 @@ SOLD_EXCLUDES_BY_TYPE = {
     "mini tin": ("art card", "sticker", "sticker set", "bundle"),
 }
 _NAME_ALIASES = {"pc": "pokemon center",   # "PC ETB" = Pokémon Center ETB
-                 "build and battle": "build battle"}   # "Build and Battle" = "Build & Battle"
+                 "build and battle": "build battle",   # "Build and Battle" = "Build & Battle"
+                 "exclusive": "pokemon center"}        # o ETB Pokemon Center é o exclusivo
 # Peso/medida = pacote selecionado na balança ("22.48g", "(161g!)", "3.75mm");
 # "unweighed" passa (sem número).
 _WEIGHT_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,2})?\s?(?:g|gr|grams?|mm)(?![a-z])")
@@ -572,7 +576,9 @@ def sold_only_reject(title: str, norm: str, t: dict, foreign: dict | None = None
     name_norm = _nt(t.get("name") or "")
     ptype = (t.get("product_type") or "").strip().lower()
     low = title.lower()
-    terms = SOLD_CONDITION_TERMS + SOLD_COMBO_TERMS + SOLD_SINGLE_TERMS
+    if VARIATION_RE.search(title):
+        return True
+    terms = SOLD_CONDITION_TERMS + SOLD_COMBO_TERMS + SOLD_SINGLE_TERMS + SOLD_EDITION_TERMS
     terms += SOLD_EXCLUDES_BY_TYPE.get(ptype, ())
     if ptype not in _UNIT_TERMS_OK_TYPES:
         terms += SOLD_UNIT_TERMS

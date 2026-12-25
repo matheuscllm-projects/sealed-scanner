@@ -3,6 +3,20 @@
 Registro datado de mudanças relevantes. O repo não usa versionamento semântico
 (SemVer); as entradas são por data. Fonte única de estado segue o `README.md`.
 
+## 2026-12-24 — venda descolada, jogo sem fonte de vendas e avisos à vista
+
+- Venda descolada do TCGplayer vai a conferir mesmo passando no corte contra o TCG.
+- Comparação com o TCG pulada deixa aviso na linha. One Piece só aprova contra o preço de mercado, com aviso e total
+  separado. Coluna nova `Aviso` no CSV e no XLSX; o markdown traz os avisos e os dois totais.
+- A aba "A conferir" do XLSX de entrega ganha motivo e links. Data no título não vira número de carta. `%%` é
+  neutralizado. Leituras diferentes vão a conferir mesmo com a primeira rejeitada.
+- Venda de outra edição (1st Edition, Unlimited, Shadowless, Pokemon Center, Exclusive) fica fora da mediana;
+  "#2.2" não some: anúncio vai a conferir e venda fica fora.
+
+Erros conhecidos (P3): a contagem por fonte usa `bucket`, não `output_bucket` (margem anômala e divergente contam
+como RED); `lib/readings.py` compara só título e preço, anúncio OLX sem id não é comparado e leitura além de
+`limit_per_query` também não; "Frete Gratis Exclusivo" e "Mini brinde" vão a conferir.
+
 ## 2026-12-24 — na dúvida, a oferta sai do cálculo de arbitragem
 
 - Linha em dúvida fica sem margem, ROI e lucro e sai de aprovados, posições, totais, painel e análise. Vai para a

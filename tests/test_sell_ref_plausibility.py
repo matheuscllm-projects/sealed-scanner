@@ -12,8 +12,7 @@ Invariantes travados:
   - pedida eBay > ratio × ref TCG:
       * margem vs TCG < min_total  -> GREEN vira RED `ref_venda_descolada_tcg`
         (padrão margem_anomala: auditável, nunca YELLOW);
-      * margem vs TCG >= min_total -> continua GREEN (o deal sobrevive à
-        referência conservadora), com nota no main_risk;
+      * margem vs TCG >= min_total -> idem: a conferir (24/12/2026, dúvida de preço sai do cálculo);
   - FP-safe: nunca cria deal, nunca muda a cor de YELLOW/RED (YELLOW só ganha o aviso) nem linha sem match HIGH;
   - SKU sem preço TCG ou arquivo TCG ausente = no-op honesto (nunca inventa
     preço, nunca crash) — contado nas stats.
@@ -78,18 +77,14 @@ def test_descolada_e_margem_tcg_reprovada_vira_red():
     assert stats["downgraded"] == 1
 
 
-def test_descolada_mas_margem_tcg_aprovada_segue_green_com_nota():
+def test_descolada_vai_a_conferir_mesmo_com_margem_tcg_aprovada():
     # eBay 2x o TCG, mas mesmo pelo TCG a margem passa: TCG US$100 -> R$500 vs
     # R$300 = 40% >= 30%. Deal sobrevive à referência conservadora.
     row = _green_row(price_brl=300.0, ebay_usd=200.0)
-    main_risk_antes = row.main_risk
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 100.0}, _config_ebay())
-    assert row.deal_confidence == "GREEN"
-    assert row.bucket == "real_opportunities"
-    assert row.reject_reason == ""
-    assert main_risk_antes in row.main_risk          # nota ANEXA, não substitui
+    assert (row.deal_confidence, row.doubt_kind) == ("RED", "referência divergente do TCGplayer")
     assert "descolada" in row.main_risk.lower()
-    assert stats["kept_with_note"] == 1
+    assert stats["downgraded"] == 1
 
 
 def test_ratio_dentro_do_limite_nao_toca_na_linha():
@@ -193,17 +188,16 @@ def test_fronteira_pedida_exatamente_no_ratio_nao_toca():
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 52.0}, _config_ebay())
     assert row.deal_confidence == "GREEN"
     assert row.main_risk == "risco X"
-    assert stats == {"checked": 1, "downgraded": 0, "kept_with_note": 0, "yellow_avisados": 0, "sem_tcg": 0}
+    assert stats == {"checked": 1, "downgraded": 0, "yellow_avisados": 0, "sem_tcg": 0}
 
 
-def test_fronteira_margem_tcg_exatamente_no_minimo_segue_green():
+def test_fronteira_margem_tcg_no_minimo_tambem_vai_a_conferir():
     # margem vs TCG == min_total (0.30 exato: compra R$91 -> TCG US$26×5 = R$130):
-    # branch usa >= — GREEN sobrevive com nota, nunca RED.
+    # o texto diz que ainda passa, mas a divergência tira a linha do mesmo jeito.
     row = _green_row(price_brl=91.0, ebay_usd=60.0)    # 60 > 1.5×26 = 39
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 26.0}, _config_ebay())
-    assert row.deal_confidence == "GREEN"
-    assert "descolada" in row.main_risk.lower()
-    assert stats["kept_with_note"] == 1 and stats["downgraded"] == 0
+    assert row.doubt_kind and "ainda passa o mínimo" in row.main_risk
+    assert stats["downgraded"] == 1
 
 
 def test_tcg_preco_zero_tratado_como_sem_preco():
@@ -273,10 +267,10 @@ def test_guard_ebay_sold_rebaixa_venda_descolada_do_tcg_para_red():
     assert row.deal_confidence == "RED" and row.reject_reason == "ref_venda_descolada_tcg"
 
 
-def test_guard_ebay_sold_mantem_green_com_nota_se_margem_vs_tcg_passa():
+def test_guard_ebay_sold_descolada_vai_a_conferir_mesmo_passando():
     row = _green_row(price_brl=100.0, ebay_usd=78.5)           # margem vs TCG 38.01*5 = 190 -> 47%
     stats = S.apply_sell_ref_plausibility_guard([row], {SKU_ID: 38.01}, _config_sold())
-    assert stats["kept_with_note"] == 1 and row.deal_confidence == "GREEN"
+    assert stats["downgraded"] == 1 and row.doubt_kind
 
 
 def test_wrapper_ebay_sold_roda_com_us_file(tmp_path):

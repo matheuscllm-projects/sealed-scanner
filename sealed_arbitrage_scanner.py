@@ -130,7 +130,8 @@ NON_EN_LANGUAGE_TOKENS = ("japones", "japonesa", "coreano", "coreana", "chines",
 # Prova de que o anúncio é da edição em inglês (scope.confirm_english_sources).
 _ENGLISH_RE = re.compile(r"\b(?:ingles|inglesa|english|ing|eng|en)\b")
 # Padrão de numeração de carta avulsa, ex.: "238/191".
-CARD_NUMBER_RE = re.compile(r"\b\d{1,3}\s*/\s*\d{1,3}\b")
+CARD_NUMBER_RE = re.compile(r"(?<![\d/])\d{1,3}\s*/\s*\d{1,3}\b(?!\s*/\s*\d)")   # "08/11/2024" é data
+VARIATION_RE = re.compile(r"#\s?\d+\.\d")   # "#2.2" é um identificador inteiro: os leitores de quantidade o pulam
 
 
 # --------------------------------------------------------------------------
@@ -431,6 +432,8 @@ def title_doubt(title: str, sku) -> str | None:
         return "Título usa \"only\"/\"apenas\" perto de carta: pode ser só a carta, e não a caixa lacrada"
     if _DEFECT_RE.search(norm):
         return "Título fala em caixa amassada ou com defeito: vale menos que a referência"
+    if VARIATION_RE.search(title):
+        return "Título traz uma variação numerada (\"#2.2\"): pode não ser o produto da referência"
     if not re.search(r"\b(?:case|display)\b", ptype):
         if _CASE_RE.search(norm):
             return "Título fala em case: pode ser só o protetor de acrílico, ou a caixa fechada com várias"
@@ -660,11 +663,58 @@ class ScanRow:
     tcg_margin_pct: float | None = None
     readings_differ: bool = False     # o mesmo anúncio veio diferente em duas buscas
     doubt_kind: str = ""              # motivo contado na lista "A conferir"; vazio = linha certa
+    notice: str = ""                  # aviso à vista (coluna "Aviso"): sai no CSV, no XLSX e no markdown
 
 
 # Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026). O status é decidido aqui; as saídas leem.
 def _para_conferir(row: "ScanRow", kind: str) -> None:
     row.deal_confidence, row.bucket, row.doubt_kind = "YELLOW", "review_required", kind
+
+
+# Avisos à vista. Todo aviso novo entra em AVISOS: o teste exige que ele chegue às três saídas.
+NOTICE_NO_SALES = "sem checagem de vendas"
+NOTICE_NO_TCG = "sem comparação com o TCGplayer"
+AVISOS = (NOTICE_NO_SALES, NOTICE_NO_TCG)
+# Certa e com margem, mas fora das aprovadas (REGRA-A-CONFERIR, seções 2 e 3).
+FORA_SEM_DUVIDA = ("referencia_nao_e_mercado", "checagem_de_vendas_nao_rodou")
+
+
+def add_notice(row: "ScanRow", text: str) -> None:
+    if text not in row.notice:
+        row.notice = " · ".join(filter(None, (row.notice, text)))
+
+
+def _fora_das_aprovadas(row: "ScanRow", reason: str, risk: str) -> None:
+    row.deal_confidence, row.bucket, row.reject_reason = "RED", "rejected", reason
+    row.main_risk, row.recommended_action = risk, "Conferir o preço de venda à mão antes de comprar"
+
+
+def apply_sales_check(rows: list, ref_data: dict | None, config: dict) -> None:
+    """Fora do modo `ebay_sold` não há checagem de vendas. Jogo sem fonte de vendas (One Piece) só aprova contra
+    o preço de MERCADO do TCGplayer, com aviso; jogo que tem a fonte e não a rodou fica fora."""
+    src = classification_reference_source(config)
+    if src == "ebay_sold":
+        return
+    mercado = src == "tcg" and "marketPrice" in str((ref_data or {}).get("reference") or "")
+    sem_fonte = config.get("game") == "onepiece"
+    for row in rows:
+        if row.deal_confidence != "GREEN":
+            continue
+        if not sem_fonte:
+            _fora_das_aprovadas(row, "checagem_de_vendas_nao_rodou",
+                                "A checagem de vendas deste jogo não rodou (referência sem venda realizada)")
+        elif not mercado:
+            _fora_das_aprovadas(row, "referencia_nao_e_mercado",
+                                "Jogo sem fonte de vendas e a referência não é o preço de mercado do TCGplayer")
+        else:
+            add_notice(row, NOTICE_NO_SALES)
+
+
+def approval_totals(rows: list) -> list[tuple[str, int]]:
+    """Os dois totais separados das aprovadas."""
+    ok = [r for r in rows if output_bucket(r) == "real_opportunities"]
+    sem = sum(NOTICE_NO_SALES in r.notice for r in ok)
+    return [("Aprovadas com vendas conferidas", len(ok) - sem), ("Aprovadas sem checagem de vendas", sem)]
 
 
 def output_bucket(row: "ScanRow") -> str:
@@ -674,14 +724,14 @@ def output_bucket(row: "ScanRow") -> str:
 
 def _is_regua(row: "ScanRow") -> bool:
     """Linha certa que só não alcançou o corte: régua não é dúvida, mas régua e dúvida é dúvida."""
-    return (row.bucket == "rejected" and row.reject_reason in ("margem_total_abaixo_do_minimo", "poucas_vendas")
+    return (row.bucket == "rejected" and row.reject_reason in ("margem_total_abaixo_do_minimo", "poucas_vendas", *FORA_SEM_DUVIDA)
             and not row.doubt_kind)
 
 
 def blank_doubts(rows: list) -> None:
     """Último passo do pipeline: linha a conferir fica com os dois preços, sem margem, ROI nem lucro."""
     for row in rows:
-        if row.readings_differ and not row.doubt_kind and (row.bucket != "rejected" or _is_regua(row)):
+        if row.readings_differ and not row.doubt_kind:   # a 1ª leitura rejeitada não esconde a 2ª
             _para_conferir(row, "leituras diferentes do mesmo anúncio")
             row.main_risk = "O mesmo anúncio veio com título ou preço diferente em duas buscas"
         if row.doubt_kind:
@@ -1106,6 +1156,7 @@ CSV_COLUMNS = [
     ("recommended_action", "Ação recomendada"),
     ("reject_reason", "Motivo de rejeição"),
     ("doubt_kind", "Motivo da conferência"),
+    ("notice", "Aviso"),
 ]
 
 
@@ -1222,6 +1273,7 @@ def write_xlsx(buckets: dict, config: dict, source_desc: str, path: Path) -> boo
         ("Margem bruta mínima (GREEN)", f"{config['deal_criteria']['min_total_margin_pct']:.0%}"),
         ("Custos operacionais", "fora do scanner (operador calcula por fora)"),
         ("Margem líquida", "não calculada — só margem bruta"),
+        *approval_totals(buckets["real_opportunities"]),
     ]
     route_label = (config.get("route") or {}).get("label")
     if route_label:
@@ -1470,7 +1522,7 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
         return None
     max_ratio = float(max_ratio)
     min_total = config["deal_criteria"]["min_total_margin_pct"]
-    stats = {"checked": 0, "downgraded": 0, "kept_with_note": 0, "yellow_avisados": 0, "sem_tcg": 0}
+    stats = {"checked": 0, "downgraded": 0, "yellow_avisados": 0, "sem_tcg": 0}
     for row in rows:
         if ((row.deal_confidence not in ("GREEN", "YELLOW") and not _is_regua(row)) or row.match_confidence != "HIGH"
                 or not row.sku_id or not row.us_price_usd):
@@ -1487,38 +1539,37 @@ def apply_sell_ref_plausibility_guard(rows: list, tcg_prices: dict | None, confi
         else:
             kind = "Venda realizada" if sold_mode else "Pedida eBay"
         margin_vs_tcg = gross_margin(row.price_brl, float(tcg_usd) * config["currency"]["usd_brl"])
-        if margin_vs_tcg >= min_total:
-            stats["kept_with_note"] += 1
-            row.main_risk = (
-                f"{row.main_risk} | {kind} US$ {row.us_price_usd:.2f} descolada da "
-                f"ref TCG US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x), mas a margem vs "
-                + (f"TCG ({margin_vs_tcg:.0%}) ainda passa o mínimo." if row.deal_confidence == "GREEN"
-                   else "TCG ainda passa o mínimo.")
-            )
-        else:
-            orphan = "" if kind == "Venda realizada" else " — pedida órfã que não acompanhou queda de preço?"
-            risk = (
-                f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG "
-                f"US$ {float(tcg_usd):.2f} (>{max_ratio:.1f}x{orphan}) e a margem vs TCG "
-                f"não atinge o mínimo de {min_total:.0%}. Margem oficial provável miragem."
-            )
-            action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
-            if row.deal_confidence == "YELLOW":
-                stats["yellow_avisados"] += 1
-                row.main_risk = f"{row.main_risk} | {risk}"
-                row.recommended_action = f"{row.recommended_action} | {action}"
-                continue
-            if _is_regua(row):   # o motivo de rejeição continua o corte; a dúvida tira a margem
-                row.doubt_kind, row.main_risk, row.recommended_action = "referência divergente do TCGplayer", risk, action
-                continue
-            stats["downgraded"] += 1
-            row.deal_confidence = "RED"
-            row.bucket = "rejected"
-            row.doubt_kind = "referência divergente do TCGplayer"
-            row.reject_reason = "ref_venda_descolada_tcg"
-            row.main_risk = risk
-            row.recommended_action = action
+        orphan = "" if kind == "Venda realizada" else " — pedida órfã que não acompanhou queda de preço?"
+        contra_tcg = ("ainda passa" if margin_vs_tcg >= min_total else "não atinge") + f" o mínimo de {min_total:.0%}"
+        risk = (f"{kind} US$ {row.us_price_usd:.2f} descolada da ref TCG US$ {float(tcg_usd):.2f} "
+                f"(>{max_ratio:.1f}x{orphan}); a margem vs TCG {contra_tcg}")
+        action = "Conferir preço atual no TCGplayer/eBay antes de considerar o deal"
+        if row.deal_confidence == "YELLOW":
+            stats["yellow_avisados"] += 1
+            row.main_risk = f"{row.main_risk} | {risk}"
+            row.recommended_action = f"{row.recommended_action} | {action}"
+            continue
+        if _is_regua(row):   # o motivo de rejeição continua o corte; a dúvida tira a margem
+            row.doubt_kind, row.main_risk, row.recommended_action = "referência divergente do TCGplayer", risk, action
+            continue
+        stats["downgraded"] += 1
+        row.deal_confidence = "RED"
+        row.bucket = "rejected"
+        row.doubt_kind = "referência divergente do TCGplayer"
+        row.reject_reason = "ref_venda_descolada_tcg"
+        row.main_risk = risk
+        row.recommended_action = action
     return stats
+
+
+def mark_no_tcg_compare(rows: list, tcg_prices: dict, config: dict) -> None:
+    """A comparação com o TCGplayer não pode ser pulada em silêncio (TCG vencido, ausente ou sem o SKU)."""
+    if (config.get("deal_criteria") or {}).get("max_sell_ref_vs_tcg_ratio") is None:
+        return
+    for row in rows:
+        if (row.sku_id and row.us_price_usd and not tcg_prices.get(row.sku_id)
+                and (row.deal_confidence in ("GREEN", "YELLOW") or _is_regua(row))):
+            add_notice(row, NOTICE_NO_TCG)
 
 
 def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path,
@@ -1544,8 +1595,10 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path,
         print(f"  [guard] plausibilidade da pedida eBay PULADA — {rel} defasado "
               f"({us_age}d > {max_age}d): snapshot TCG velho não pode rebaixar deal. "
               "Rode build_us_reference.py e re-rode o scan.")
+        mark_no_tcg_compare(rows, {}, config)
         return None
     stats = apply_sell_ref_plausibility_guard(rows, tcg_prices, config, ref_data)
+    mark_no_tcg_compare(rows, tcg_prices, config)
     if stats is None:
         if config.get("deal_criteria", {}).get("max_sell_ref_vs_tcg_ratio") is not None:
             print(f"  [guard] plausibilidade da pedida eBay PULADA — {rel} ausente/vazio "
@@ -1554,7 +1607,7 @@ def load_and_apply_sell_ref_guard(rows: list, config: dict, script_dir: Path,
     age_txt = "?" if us_age is None else str(us_age)
     print(f"  [guard] plausibilidade pedida eBay vs TCG (ref {age_txt}d): "
           f"{stats['checked']} GREEN/YELLOW checados · "
-          f"{stats['downgraded']} descolados -> RED · {stats['yellow_avisados']} YELLOW avisados · {stats['kept_with_note']} mantidos c/ nota · "
+          f"{stats['downgraded']} descolados -> RED · {stats['yellow_avisados']} YELLOW avisados · "
           f"{stats['sem_tcg']} sem preço TCG")
     return stats
 
@@ -1667,6 +1720,8 @@ def apply_sold_reference_guards(rows: list, ref_data: dict | None, config: dict)
         if not e or e.get("status") != "ok":
             continue
         kind = e.get("ref_kind") or ""
+        if kind not in (REF_KIND_SOLD, REF_KIND_BIN_FALLBACK) and row.deal_confidence == "GREEN":
+            _fora_das_aprovadas(row, "checagem_de_vendas_nao_rodou", "Referência sem venda realizada identificada")
         n_unit = int(e["n_unit"] if e.get("n_unit") is not None else e.get("sold_n") or 0)
         if kind == REF_KIND_BIN_FALLBACK:
             _downgrade_to_review(row, RISK_REF_PEDIDA.format(usd=float(e.get("usd") or 0.0)),
@@ -1796,6 +1851,7 @@ def run(args: argparse.Namespace) -> int:
     # Modo ebay_sold: guards de confiança (amostra fina / fallback nunca GREEN) +
     # colunas de venda/TCG informativo — ANTES do freshness.
     load_and_apply_sold(rows, ref_data, config, SCRIPT_DIR)
+    apply_sales_check(rows, ref_data, config)
 
     # Freshness guard — referência US velha pode inflar margem em GREEN falso (o
     # modo de falha histórico dos tins). Acima da validade, rebaixa GREEN->YELLOW

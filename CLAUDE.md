@@ -165,8 +165,12 @@ Erros recorrentes (3 famílias — detalhe no manual):
    aparece em "A conferir" (motivo na coluna `Motivo da conferência`, que o
    scanner grava; as saídas leem). **Régua não é dúvida:** abaixo de 30% sai RED,
    com a margem, sem posição. Régua com dúvida é dúvida (RED sem margem, em "A
-   conferir"). Venda descolada do TCGplayer cuja margem vs TCG ainda passa segue
-   GREEN com a nota (regra anterior, mantida).
+   conferir"). **Venda descolada do TCGplayer vai a
+   conferir mesmo que ainda passe no corte contra o TCG** (24/12/2026; a regra anterior, de 28/08, era escolha de
+   código). Comparação pulada (TCG vencido ou sem o SKU) deixa o aviso "sem comparação com o TCGplayer". Jogo sem
+   fonte de vendas (One Piece) só aprova contra o preço de mercado do TCGplayer, com o aviso "sem checagem de
+   vendas" e total separado; outra referência, ou checagem que não rodou onde há fonte, fica RED com a margem.
+   Todo aviso novo entra em `AVISOS` e precisa chegar ao CSV, ao XLSX e ao markdown.
 
 ## 📤 Entrega de resultados (MANDATÓRIO)
 

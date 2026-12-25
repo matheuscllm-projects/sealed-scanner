@@ -46,6 +46,8 @@ def product_block(g: dict, rank: int) -> list[str]:
         br, us = snap._to_float(r.get("Preço BR (R$)")), snap._to_float(r.get("Preço US (R$)"))
         dif = us - br if br is not None and us is not None else None
         onde = f"{snap.src(r)} ({snap._cell(r.get('Vendedor') or '') or 'sem nome'})"
+        if r["_bucket"] == "real_opportunities" and snap.aviso(r):
+            onde += f" · {snap._cell(snap.aviso(r))}"
         out.append(
             f"| {onde} | {snap.fmt_brl(br)} | {snap.fmt_brl(dif)} | {snap.fmt_pct(r.get('_total'))} | "
             f"{snap.fmt_pct(snap.roi_aquisicao(br, us))} | {snap.links_cell(r, sold_mode=g['sold_mode'])} |")
@@ -80,7 +82,7 @@ def render(groups: list[dict], meta: dict, scan_name: str, stamp: str, rows: lis
     for i, g in enumerate(greens, start=1):
         out += product_block(g, i)
     sold = (meta.get("classification_reference") or "").strip().lower() == "ebay_sold"
-    out += snap.doubt_lines(rows or [], sold)
+    out += snap.notice_lines(rows or [], sold) + snap.doubt_lines(rows or [], sold)
     out += ["## 🔴 Reprovados", ""]
     if reds:
         out += ["| Produto | Ofertas | Menor preço | Margem venda % |", "|---|---:|---:|---:|"]
