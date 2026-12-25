@@ -191,3 +191,23 @@ def test_tres_vendas_mostram_a_margem_e_ficam_fora_das_aprovadas(tmp_path):
     row = _linha_com_vendas(tmp_path, 3)
     assert (row.us_price_usd, row.total_margin_pct) == (200.0, 0.5)
     assert (row.deal_confidence, row.reject_reason, row.doubt_kind) == ("RED", "poucas_vendas", "")
+
+
+@pytest.mark.parametrize("preco", [500.0, 990.0])      # daria GREEN e régua
+@pytest.mark.parametrize("comum,variante,titulo", [
+    (PACK, "jtg-blister-1pack", "Journey Together Booster Pack English"),
+    ("tef-etb-en", "tef-etb-ww-en", "Temporal Forces Elite Trainer Box English")])
+def test_produto_comum_com_versao_mais_barata_vai_a_conferir(comum, variante, titulo, preco):
+    config = S.load_yaml(Path(S.SCRIPT_DIR) / "config.yaml", "config.yaml")
+    row = S.ScanRow(listing_id="1", title_br=titulo, source="liga", seller="", url="", price_brl=preco)
+    S.classify(row, list(SKUS.values()), {comum: 200.0, variante: 100.0}, config)
+    assert (row.sku_id, S.output_bucket(row), row.doubt_kind) == (
+        comum, "review_required", "versão mais barata do mesmo produto"), row.main_risk
+
+
+def test_versao_mais_cara_nao_tira_o_produto_comum():
+    config = S.load_yaml(Path(S.SCRIPT_DIR) / "config.yaml", "config.yaml")
+    row = S.ScanRow(listing_id="1", title_br="Journey Together Elite Trainer Box English", source="liga", seller="",
+                    url="", price_brl=500.0)
+    S.classify(row, list(SKUS.values()), {"jtg-etb-en": 200.0, "jtg-etb-pc-en": 300.0}, config)
+    assert row.deal_confidence == "GREEN", row.main_risk

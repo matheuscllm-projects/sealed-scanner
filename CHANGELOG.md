@@ -9,6 +9,7 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
   referência sai da mediana. Quantidade, lote, personagem da lata, promo e carta avulsa com o nome da coleção entram aí.
 - Palavra de tipo, recipiente ou série só é neutra quando é do próprio SKU (nome, termos e sinônimo do tipo dele);
   "PT" e "PT-BR" nunca são neutros, "BR"/"Brasil" só como local de envio.
+- Produto comum mais caro que outra versão dele no cadastro (sleeved, personagem) vai a conferir.
 - Com 1 ou 2 vendas o produto sai "sem referência: só N venda(s)": sem preço, margem, ROI e lucro, em "A conferir".
 - Lote com quantidade escrita fica fora do preço de referência (venda e anúncio ativo); "36 Packs" só é neutro quando
   bate com o `pack_count` do cadastro (2 ou mais).

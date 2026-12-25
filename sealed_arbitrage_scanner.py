@@ -1038,6 +1038,22 @@ def _review_doubts(row: ScanRow, sku: Sku, config: dict) -> list[tuple[str, str]
     return doubts
 
 
+def cheaper_variants(sku: Sku, registry: list[Sku], us_reference: dict) -> list[str]:
+    """Outras versões do mesmo produto (mesmo set; o nome traz tudo o que este diz e mais) com referência MENOR:
+    o anúncio que não diz qual é pode ser a barata."""
+    def plain(s: Sku) -> str:
+        return re.sub(r"\((?:English|Portuguese)\)", "", s.name)
+    found = []
+    for other in registry:
+        price = us_reference.get(other.id)
+        if other.id == sku.id or other.set_name != sku.set_name or price is None or price >= us_reference[sku.id]:
+            continue
+        only_here, only_there = leftover(plain(sku), plain(other))
+        if only_there and not only_here:
+            found.append(plain(other).strip())
+    return found
+
+
 def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict) -> ScanRow:
     criteria = config["deal_criteria"]
     min_total = criteria["min_total_margin_pct"]
@@ -1218,6 +1234,11 @@ def classify(row: ScanRow, registry: list[Sku], us_reference: dict, config: dict
         elif doubts := _review_doubts(row, sku, config):
             row.doubt_kind = "título em dúvida" if title_doubt(row.title_br, sku) else "idioma não comprovado"
             row.main_risk = ". ".join(risk for risk, _ in doubts) + ". Abaixo do corte"
+    if not row.doubt_kind and (cheaper := cheaper_variants(sku, registry, us_reference)):
+        _para_conferir(row, "versão mais barata do mesmo produto")
+        row.reject_reason = ""
+        row.main_risk = f"Há versão mais barata do mesmo produto ({', '.join(cheaper)}) e o anúncio não diz qual é"
+        row.recommended_action = "Abrir o anúncio e conferir qual versão está à venda"
     return row
 
 

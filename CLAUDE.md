@@ -159,7 +159,7 @@ Erros recorrentes (3 famílias — detalhe no manual):
   (agente revisor). Sondas manuais: `probe_liga_sealed.py`, `probe_olx_local.py`.
 
 6. **Na dúvida, a oferta sai do cálculo de arbitragem (dono, 24/12/2026).** Match
-   ambíguo, título ou idioma duvidoso, quantidade, menos de 3 vendas (sem preço; poucas vendas é régua), referência velha,
+   ambíguo, título ou idioma duvidoso, quantidade, versão mais barata do mesmo produto, menos de 3 vendas (sem preço; poucas vendas é régua), referência velha,
    de anúncio ativo ou divergente, margem anômala e preço ilegível: a linha fica
    sem margem, ROI e lucro, fora de aprovados, posições, totais e da análise, e só
    aparece em "A conferir" (motivo na coluna `Motivo da conferência`, que o
