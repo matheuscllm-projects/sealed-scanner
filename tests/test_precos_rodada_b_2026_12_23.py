@@ -58,8 +58,7 @@ def test_pacote_unico_e_conteudo_de_caixa_nao_sao_lote(title):
 def test_venda_de_24_no_sku_real_do_blister_fica_fora_do_preco_unitario():
     rec = {"title": "Journey Together 24 Sleeved Boosters Blister", "is_lot": False, "units_in_lot": None}
     novos, _ = SI.revalidate_stored_records([rec], S.build_registry(RAW))
-    assert novos[0]["sku_id"] == "jtg-blister-1pack"
-    assert (novos[0]["is_lot"], novos[0]["units_in_lot"]) == (True, None)
+    assert not novos or not novos[0]["sku_id"]          # r9: "24" no título sai da mediana
 
 
 # ── 1b. Na COMPRA, 24 pacotes também não valem um ────────────────────────────────────
@@ -371,7 +370,6 @@ def test_so_a_carta_barra_na_compra_na_venda_e_no_anuncio(title):
 
 
 @pytest.mark.parametrize("title", [
-    "Mega Latias ex Box",
     "Mega Latias ex Box Factory Sealed with Jumbo Card - Only 1 Box Left",
     "Mega Latias ex Box with Jumbo Card, Only 2 Boxes Remaining",
     "Mega Latias ex Box with Jumbo Card - Only 1 Left",
@@ -380,6 +378,14 @@ def test_so_a_carta_barra_na_compra_na_venda_e_no_anuncio(title):
     "Mega Latias ex Box English Only Promo Card",
     "Mega Latias ex Box English Cards Only",
 ])
+def test_caixa_com_carta_extra_continua_sendo_a_caixa_mas_vai_a_conferir(title):
+    """r9: "jumbo", "promo" e "cards only" são palavras que o produto não diz."""
+    row = _classifica(title)
+    assert (row.sku_id, row.deal_confidence) == ("mega-latias-box", "YELLOW")
+    assert not _na_venda(title) and _no_anuncio(title) == []
+
+
+@pytest.mark.parametrize("title", ["Mega Latias ex Box", "Mega Latias ex Box - Only 1 Box Left"])
 def test_caixa_com_estoque_ou_idioma_passa_nos_tres(title):
     row = _classifica(title)
     assert (row.sku_id, row.us_price_usd) == ("mega-latias-box", 40.0)
@@ -466,7 +472,7 @@ def test_so_a_carta_com_destaque_ou_idioma_barra_nos_tres(title):
     "Mega Latias ex Box with Jumbo Card - Only in English",
 ])
 def test_exclusividade_de_loja_e_idioma_continuam_sendo_a_caixa(title):
-    test_caixa_com_estoque_ou_idioma_passa_nos_tres(title)
+    test_caixa_com_carta_extra_continua_sendo_a_caixa_mas_vai_a_conferir(title)
 
 
 OP = yaml.safe_load((ROOT / "sku_registry_onepiece.yaml").read_text(encoding="utf-8"))

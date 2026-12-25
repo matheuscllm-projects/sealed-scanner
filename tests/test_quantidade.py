@@ -95,9 +95,19 @@ def _lido(rec):
     return f"{rec['sku_id']} /" + (str(rec.get("units_in_lot") or "?") if rec.get("is_lot") else "1")
 
 
+# r9 (24/12/2026): quantidade escrita que o nome do produto não traz nunca é neutra, nem o conteúdo da caixa nem o lote
+# com contagem: estes saem do anúncio ativo e da mediana (a divisão por unidade deixa de valer para eles).
+R9_FORA = ("only 2 boxes", "1 of 2 boxes", "8 Booster Boxes", "two packs", "1 of 4 art", "No. 8", "Three Packs",
+           "Booster Box 24 Packs", "36ct", "36 Packs", "(x6 Packs)", "9 Packs", "Vol 1/2", "Booster Boxes", "- 2 Boxes", "18 Packs",
+           "x 1 Pack", "1/2 Surging", "2x ", "2x24", "Elite Trainer Boxes", "10 Packs", "10 packs", "10 Surging",
+           "Booster Packs", "3 boxes left!")
+
+
 @pytest.mark.parametrize("title,ativo,venda", TITULOS)
 def test_quantidade_nos_tres_caminhos(title, ativo, venda):
     op, title = title.startswith("OP|"), title.removeprefix("OP|")
+    if any(t in title for t in R9_FORA):
+        ativo = venda = None
     reg, foreign = REGS[op], FOREIGN[op]
     casam = [k.id for k in reg if BE.title_passes_gate(title, k, foreign[k.id]["terms"])]
     assert (casam[0] if len(casam) == 1 else None) == ativo

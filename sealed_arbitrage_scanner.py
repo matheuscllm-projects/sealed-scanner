@@ -424,14 +424,54 @@ def lone_term(norm: str, sku) -> str | None:
 
 # Palavra que sobra no anúncio (`palavra_que_sobra.py`): o que o anúncio diz e o nome do produto não. Aqui ficam só os
 # NEUTROS; decide a compra (a conferir) e a venda ou o anúncio de referência (fora da mediana), por `extra_words`.
+# Texto de vendedor e de frete. Palavra de TIPO, recipiente ou SÉRIE não entra: só é neutra quando é do próprio SKU.
 _NEUTRAL_SELLER = (
     "selado selada lacrado lacrada sealed factory new novo nova nwt mint brand original oficial official authentic genuine "
-    "ship ships shipping shiping shipped tracked free frete gratis fast ready in hand usa us br brasil r w reais stock estoque pronta "
-    "entrega envio imediato tcg pokemon onepiece one piece game card cards trading english ingles ing en eng pt version versao "
-    "caixa box booster boosters pack packs pacote pacotes display blister triplo duplo and with com para por de do da e the of "
-    "set colecao collection colecionavel edicao vol volume unidade un 1 jogo estampas ilustradas cartas treinador avancado "
-    "elite trainer etb escarlate violeta scarlet violet sword shield espada escudo mega megaevolucao megaevolucoes evolucao "
-    "evolution sv swsh me")
+    "ship ships shipping shiping shipped tracked free frete gratis fast ready in hand usa us r w reais stock estoque pronta "
+    "entrega envio imediato tcg pokemon onepiece one piece game card cards trading english ingles ing en eng "
+    "and with com para por de do da e the of colecionavel edicao vol volume unidade un 1 jogo estampas ilustradas cartas")
+# Tradução ou sinônimo do tipo DAQUELE SKU (o nome, o product_type e os termos dele já são neutros).
+_TYPE_SYNONYMS = {
+    "booster box": "booster boosters box caixa display",
+    "extra booster box": "booster boosters box caixa display",
+    "booster pack": "booster pack pacote",
+    "extra booster pack": "booster pack pacote",
+    "sleeved booster pack": "booster pack pacote",
+    "vintage pack": "booster pack pacote",
+    "booster bundle": "booster boosters",
+    "elite trainer box": "elite trainer box etb caixa treinador avancado",
+    "blister": "blister booster boosters pack packs pacote pacotes",
+    "build battle box": "build battle box caixa kit pre lancamento prerelease",
+    "mini tin": "lata",
+    "mini tin display": "lata display",
+    "tin": "lata",
+}
+_SERIES_WORDS = {
+    "SVI PAL OBF MEW PAR PAF TEF TWM SFA SCR SSP PRE JTG DRI BLK WHT": "sv scarlet violet escarlate violeta",
+    "SWSH8 SWSH10 SWSH12": "swsh sword shield espada escudo",
+    "MEG PHF AH ASC PO CR PB": "me mega evolution evolucao megaevolucao megaevolucoes",
+}
+# "br"/"brasil" só como local de envio; "versão" só junto do idioma inglês. PT e PT-BR são idioma: nunca saem.
+_SHIPPED_FROM_RE = re.compile(
+    r"(?i)\b(?:envio|enviado|ships?|shipping|frete|entrega)(?:\W+(?:do|de|para|pra|from|to|todo|o))*\W+(?:brasil|brazil|br)\b")
+_TERMS_OF_SALE_RE = re.compile(                 # parcela e estoque; vale sobre o texto de drop_neutral
+    r"\b(?:\d{1,2} ?x )?(?:sem|com) juros\b|\bno cartao\b|\b\d+ (?:unidades?|un) (?:disponive(?:l|is)|em estoque)\b")
+_ENGLISH_VERSION_RE = re.compile(r"(?i)\b(?:english version|vers[aã]o (?:em )?ingl[eê]s)\b")
+
+
+def type_and_series_words(name: str, product_type: str, set_code: str) -> str:
+    ptype = normalize(product_type)
+    words = [_TYPE_SYNONYMS.get(ptype, "")]
+    if "collection" in ptype:
+        words.append("collection colecao")
+    if "collection" in ptype or "box" in ptype.split():     # "Caixa Coleção Pôster", "Caixa Illustration Box"
+        words.append("box caixa")
+    if ptype == "blister":
+        words += [word for count, word in (("2-pack", "duplo"), ("3-pack", "triplo")) if count in name.lower()]
+    words += [series for codes, series in _SERIES_WORDS.items() if set_code in codes.split()]
+    return " ".join(words)
+
+
 # Número da coleção: neutro só quando é o do set do próprio SKU e vem junto do nome da série.
 _SET_NUMBER = {"SVI": "1", "PAL": "2", "OBF": "3", "MEW": "3.5", "PAR": "4", "PAF": "4.5", "TEF": "5", "TWM": "6",
                "SFA": "6.5", "SCR": "7", "SSP": "8", "PRE": "8.5", "JTG": "9", "DRI": "10", "BLK": "10.5", "WHT": "10.5",
@@ -440,7 +480,7 @@ _SET_NUMBER = {"SVI": "1", "PAL": "2", "OBF": "3", "MEW": "3.5", "PAR": "4", "PA
 _SERIES = (r"(?:sv|swsh|me|escarlate e violeta|scarlet (?:&|and) violet|megaevolu\w+|mega evolution|"
            r"espada e escudo|sword (?:&|and) shield)")
 _SAID_ANYWAY_RE = re.compile(                      # "no shrink" continua dúvida
-    r"(?i)(?<!no )(?<!not )(?<!sem )\b(?:factory[ -]shrink|shrink[ -]?wrap(?:ped)?)\b")
+    r"(?i)(?<!no )(?<!not )(?<!sem )\b(?:(?:factory[ -])?shrink[ -]?wrap(?:ped)?|factory[ -]shrink)\b")
 _ONE_PACK_RE = re.compile(r"(?i)\b(?:single|loose)\b(?=(?:\W+\w+){0,2}?\W+(?:pack|pacote)\b)")   # só em SKU de pacote avulso
 _SERIES_CODE_RE = re.compile(r"(?i)\b(?:sv|swsh|me)-?0?(\d{1,2}(?:\.\d)?)\b")   # "SV10": drop_neutral o apaga
 
@@ -448,19 +488,20 @@ _SERIES_CODE_RE = re.compile(r"(?i)\b(?:sv|swsh|me)-?0?(\d{1,2}(?:\.\d)?)\b")   
 def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "") -> list[str]:
     """Palavras que só o anúncio tem: versão, personagem, quantidade, estado ou origem que o produto não diz."""
     from lib.sold_importers import detect_lot, drop_neutral, leftover_quantity   # tardio: sold_importers importa este módulo
-    text = _SAID_ANYWAY_RE.sub(" ", title)
+    text = _ENGLISH_VERSION_RE.sub(" ", _SHIPPED_FROM_RE.sub(" ", _SAID_ANYWAY_RE.sub(" ", title)))
     if re.search(r"(?i)\bbooster pack\b", name):
         text = _ONE_PACK_RE.sub(" ", text)
     number = _SET_NUMBER.get(set_code)
     other_sets = [m[0].lower() for m in _SERIES_CODE_RE.finditer(title) if m[1] != number]
     if number:
-        text = re.sub(rf"(?i)\b{_SERIES}\s*[-–]?\s*0?{re.escape(number)}(?![.\d])(?!\s*(?:x|booster|pack|pacote|box|caixa))",
+        text = re.sub(rf"(?i)\b{_SERIES}\s*[-–]?\s*0?{re.escape(number)}(?![.\d])(?!\s*(?:x\b|boosters|packs|pacotes|boxes|caixas))",
                       " ", text)
     own = " ".join(map(str, [name, sku_id.replace("-", " "), *own_terms]))
     if "pokemon center" in normalize(name):
         own += " exclusive"                                 # mesmo apelido de _NAME_ALIASES
-    text = drop_neutral(text)
-    found = leftover(text, name, f"{_NEUTRAL_SELLER} {own}")[0]
+    text = _TERMS_OF_SALE_RE.sub(" ", _NEGATED_RE.sub(" ", drop_neutral(text)))    # "sem amassados" não é defeito
+    product_type = str(next(iter(own_terms), ""))           # quem chama põe o product_type primeiro
+    found = leftover(text, name, f"{_NEUTRAL_SELLER} {own} {type_and_series_words(name, product_type, set_code)}")[0]
     if "boxes" in found and not detect_lot(title)[0] and not leftover_quantity(quantity_text(text)):
         found.remove("boxes")
     return found + [c for c in other_sets if c not in found and not contains_term(normalize(own), c)]

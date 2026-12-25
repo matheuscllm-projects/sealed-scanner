@@ -55,7 +55,7 @@ def test_titulo_limpo_conta_como_venda(sku, titulo):
                                     "Journey Together Booster Pack Pré-Venda"])
 def test_pre_venda_nao_e_palavra_que_sobra_na_venda(titulo):
     sku = SKUS[PACK]
-    assert not S.extra_words(titulo, sku.id, sku.name, sku.set_terms, sku.set_code)
+    assert not S.extra_words(titulo, sku.id, sku.name, [sku.product_type, *sku.set_terms], sku.set_code)
 
 
 def test_carta_avulsa_com_nome_da_colecao_lacrada_nao_vale_como_o_produto():
@@ -70,3 +70,50 @@ def test_anuncio_ativo_recusado_so_pela_palavra_que_sobra_continua_no_log():
     titulo = "Pokemon Surging Sparks Booster Box Repack"
     assert not BE.title_passes_gate(titulo, SKUS[BOX])
     assert BE.title_passes_gate(titulo, SKUS[BOX], ignore_quantity=True)     # o laço do log usa este par
+
+
+# Palavra de outro tipo, recipiente, série ou idioma: 3a2d25e dava como neutra em qualquer SKU.
+ETB, BUNDLE = "ssp-etb-en", "ssp-bundle-en"
+BASES = {BOX: "Surging Sparks Booster Box English", ETB: "Surging Sparks Elite Trainer Box English",
+         PACK: "Journey Together Booster Pack English", BUNDLE: "Surging Sparks Booster Bundle English"}
+EXTRAS = ["PT", "PT-BR", "Triplo", "Mega", "Blister Duplo", "Blister Triplo", "do Brasil", "Versao"]
+TROCAS = ([(sku, f"{base} {extra}") for sku, base in BASES.items() for extra in EXTRAS]
+          + [(BOX, f"{BASES[BOX]} Pack"), (ETB, f"{BASES[ETB]} Pack"), (BUNDLE, f"{BASES[BUNDLE]} Box"),
+             (BOX, f"{BASES[BOX]} + ETB"), (ETB, f"{BASES[ETB]} + Booster Box"), (PACK, f"{BASES[PACK]} + ETB"),
+             (PACK, f"{BASES[PACK]} + Booster Box"), (BUNDLE, f"{BASES[BUNDLE]} + ETB"),
+             (BUNDLE, f"{BASES[BUNDLE]} + Booster Box")])
+LIMPOS = [(sku, base) for sku, base in BASES.items()] + [
+    (BOX, "Caixa de Booster Escarlate e Violeta Fagulhas Impetuosas Inglês lacrada"),
+    (BOX, "Surging Sparks Booster Box Factory Shrink Wrapped English"),
+    (BOX, "Surging Sparks Booster Box English envio do Brasil"),
+    (ETB, "ETB Surging Sparks selado novo inglês"),
+    (ETB, "Surging Sparks Elite Trainer Box versão em inglês"),
+]
+
+
+def _compra(sku_id, titulo):
+    """A cadeia inteira da compra, com preço que daria GREEN."""
+    config = S.load_yaml(Path(S.SCRIPT_DIR) / "config.yaml", "config.yaml")
+    row = S.ScanRow(listing_id="1", title_br=titulo, source="liga", seller="", url="", price_brl=500.0)
+    return S.classify(row, list(SKUS.values()), {sku_id: 200.0}, config)
+
+
+@pytest.mark.parametrize("sku,titulo", TROCAS)
+def test_palavra_de_outro_produto_nao_passa_na_venda_nem_na_compra(sku, titulo):
+    assert not SI.sold_title_passes_gate(titulo, SKUS[sku])
+    row = _compra(sku, titulo)
+    assert row.deal_confidence != "GREEN", row.sku_id
+
+
+@pytest.mark.parametrize("sku,titulo", LIMPOS)
+def test_palavra_do_proprio_produto_continua_limpa(sku, titulo):
+    assert SI.sold_title_passes_gate(titulo, SKUS[sku])
+    row = _compra(sku, titulo)
+    assert (row.deal_confidence, row.sku_id) == ("GREEN", sku), row.main_risk
+
+
+@pytest.mark.parametrize("sku,titulo", [("jtg-blister-3pack-yanmega", "Journey Together 3-Pack Blister Yanmega Triplo"),
+                                        (BOX, "Surging Sparks Booster Box Display"),
+                                        ("ah-poster-lucario", "Caixa Ascended Heroes Coleção Premium Poster Mega Lucario")])
+def test_sinonimo_do_tipo_do_proprio_sku(sku, titulo):
+    assert SI.sold_title_passes_gate(titulo, SKUS[sku])

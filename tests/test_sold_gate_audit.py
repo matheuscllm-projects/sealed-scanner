@@ -167,7 +167,7 @@ COMBO_IRMAOS = [
 
 def test_guarda_chuva_de_era_perde_para_sub_set(skus):
     # antes "ambiguous" (meg-booster-bundle + ah-bundle-en); a Liga já resolvia assim
-    assert _match("Pokemon TCG Mega Evolution Ascended Heroes Booster Bundle - Sealed Box",
+    assert _match("Pokemon TCG Mega Evolution Ascended Heroes Booster Bundle - Sealed",
                   skus) == "ah-bundle-en"
     assert _match("Pokemon TCG - Mega Evolution Ascended Heroes Mini Tin Clefairy and Chikorita",
                   skus) is None

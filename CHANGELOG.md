@@ -7,6 +7,8 @@ Registro datado de mudanças relevantes. O repo não usa versionamento semântic
 
 - Palavra que o título tem e o produto não (`palavra_que_sobra.py`): na compra vai a conferir; na venda e no anúncio de
   referência sai da mediana. Quantidade, lote, personagem da lata, promo e carta avulsa com o nome da coleção entram aí.
+- Palavra de tipo, recipiente ou série só é neutra quando é do próprio SKU (nome, termos e sinônimo do tipo dele);
+  "PT" e "PT-BR" nunca são neutros, "BR"/"Brasil" só como local de envio.
 - Neutros: texto de vendedor e de frete, o número da coleção do próprio SKU, "pré-venda", "single"/"loose" em pacote
   avulso, "factory shrink"/"shrink wrapped" e "exclusive" em SKU Pokemon Center.
 
