@@ -491,6 +491,9 @@ def extra_words(title: str, sku_id: str, name: str, own_terms, set_code: str = "
     text = _ENGLISH_VERSION_RE.sub(" ", _SHIPPED_FROM_RE.sub(" ", _SAID_ANYWAY_RE.sub(" ", title)))
     if re.search(r"(?i)\bbooster pack\b", name):
         text = _ONE_PACK_RE.sub(" ", text)
+    # "Promo Inside" é o conteúdo de fábrica de ETB e Build & Battle; promo com nome (o cadastro não registra qual vem) é dúvida
+    if str(next(iter(own_terms), "")) in ("Elite Trainer Box", "Build & Battle Box"):
+        text = re.sub(r"(?i)\bpromo(?: card)? inside\b", " ", text)
     number = _SET_NUMBER.get(set_code)
     other_sets = [m[0].lower() for m in _SERIES_CODE_RE.finditer(title) if m[1] != number]
     if number:

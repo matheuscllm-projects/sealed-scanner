@@ -159,7 +159,7 @@ def title_passes_gate(title: str, sku, foreign_terms=(), ignore_quantity: bool =
         return False
     own = [sku.product_type, *sku.set_terms, *sku.type_terms, *sku.requires_terms, *side["set_terms"],
            getattr(sku, "set_name", ""), getattr(sku, "set_code", "")]
-    return ignore_quantity or not S.extra_words(title, sku.id, sku.name, own, sku.set_code, sku.pack_count)
+    return ignore_quantity or not S.extra_words(title, sku.id, sku.name, own, getattr(sku, "set_code", ""), getattr(sku, "pack_count", 0))
 
 
 def select_lowest(sku, items: list[dict], ref_usd: float | None,
